@@ -802,6 +802,9 @@ table.tb.ksrc td{vertical-align:top}
 .vrij.t-bad{border-left-color:var(--t-bad);background:var(--warn-bg)}.vrij.t-bad>svg{color:var(--t-bad)}
 .flowpage .lane{padding:9px 16px 7px}
 .flowpage .ln .cust{height:24px}
+/* the same row height on the other side (Loods → klant), so every line runs straight into its curve: the curves are
+   drawn for rows of 24 pixels (ROW in views/inkoop.js) */
+.flowpage .kn .kf{height:24px}
 .flowpage .ln .cust .cn b{font-size:13.5px}
 .flowpage .lane .ft{margin-top:6px;padding-top:6px}
 .flowpage .lane .why{margin-top:4px}
