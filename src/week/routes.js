@@ -241,11 +241,15 @@ week.get('/maandag', wrap(async (req, res) => {
   // who misses this plant comes first, and gets what he misses; then who asked for it most, then who buys it most.
   // Never a customer who is out this week, or whose slip is already approved.
   const slipsDone = d.slips.filter(s => s.pakbon && s.pakbon.status === 'akkoord').map(s => s.klant_id);
+  // an approved slip opens again when Jan changes that customer, unless it is in Exact or the invoice was sent
+  const vastPakbon = Object.fromEntries(d.slips.filter(s => s.pakbon && s.pakbon.status === 'akkoord').map(s => [s.klant_id, {
+    id: s.pakbon.id, nummer: s.pakbon.nummer, hard: s.pakbon.exact === 'in_exact' ? 'exact' : s.concept?.status === 'verstuurd' ? 'verstuurd' : null }]));
+  const hardDone = slipsDone.filter(k => vastPakbon[k]?.hard);
   const outIds = [...groupBy(d.orders, o => o.klant_id)].filter(([k]) => {
     const vs = d.regels.flatMap(r => r.verdeling.filter(v => v.klant_id === k));
     return vs.length && vs.every(v => v.door === 'jan' && v.dozen === 0);
   }).map(([k, os]) => ({ k, os }));
-  const noGive = new Set([...slipsDone, ...outIds.map(x => x.k)]);
+  const noGive = new Set([...hardDone, ...outIds.map(x => x.k)]);
   const over = d.regels.filter(r => r.rest > 0).map(r => {
     const mist = tekort.filter(t => t.product_id === r.product_id && !noGive.has(t.klant_id)).sort((a, b) => (b.gevraagd - b.krijgt) - (a.gevraagd - a.krijgt))
       .map(t => ({ klant_id: t.klant_id, klant: t.klant, reden: `mist ${t.gevraagd - t.krijgt}`, dozen: Math.min(r.rest, t.gevraagd - t.krijgt) }));
@@ -263,7 +267,7 @@ week.get('/maandag', wrap(async (req, res) => {
   }
   res.json({
     maandag: m, week: d.week, jaar: d.jaar, vandaag: today(), koers: d.koers, koers_op: d.wk.koers_op, koers_door: d.wk.koers_door, koersen: lastRates.reverse(),
-    geteld: d.counted, geteld_op: d.wk.geteld_op, geteld_door: d.wk.geteld_door, nagekeken: !!d.wk.nagekeken_op, nagekeken_op: d.wk.nagekeken_op, akkoord: slipsDone,
+    geteld: d.counted, geteld_op: d.wk.geteld_op, geteld_door: d.wk.geteld_door, nagekeken: !!d.wk.nagekeken_op, nagekeken_op: d.wk.nagekeken_op, akkoord: slipsDone, vastPakbon,
     regios: await rows('SELECT code, naam, land, nummer FROM regios ORDER BY nummer NULLS LAST, code'),
     gevraagd: Object.fromEntries([...groupBy(d.orders, o => o.klant_id)].map(([k, os]) => [k, sum(os, o => o.dozen)])),
     vraag: Object.fromEntries(asked),     // "klant:product" → dozen he asked for this week
@@ -305,7 +309,7 @@ week.post('/weken/:maandag/klant-eruit', wrap(async (req, res) => {
   if (!isMonday(req.params.maandag)) return bad(res, 'Geen maandag.');
   const k = int(req.body?.klant_id);
   if (!k) return bad(res, 'Welke klant?');
-  await excludeCustomer(req.params.maandag, k, who(req));
+  await excludeCustomer(req.params.maandag, k, who(req), { heropen: !!req.body?.heropen });
   res.json({ ok: true });
 }));
 // the Excel for Exact: per sales line the plant, the size, how many, the price per piece, the plant passport number,
@@ -329,7 +333,7 @@ week.post('/verdeling/verplaats', wrap(async (req, res) => {
   const b = req.body || {};
   const r = int(b.regel_id), van = int(b.van) || null, naar = int(b.naar) || null;
   if (!r) return bad(res, 'Welke regel?');
-  const out = await moveBoxes({ regel_id: r, van, naar, dozen: b.dozen == null || b.dozen === '' ? null : int(b.dozen) }, who(req));
+  const out = await moveBoxes({ regel_id: r, van, naar, dozen: b.dozen == null || b.dozen === '' ? null : int(b.dozen), heropen: !!b.heropen }, who(req));
   res.json({ ok: true, ...out });
 }));
 // a customer's order (or part of it) in one go, to another customer or the loods; also back again (undo)
@@ -338,13 +342,13 @@ week.post('/verdeling/verplaats-veel', wrap(async (req, res) => {
   const van = int(b.van) || null, naar = int(b.naar) || null;
   const regels = Array.isArray(b.regels) ? b.regels.slice(0, 200) : [];
   const herstel = Array.isArray(b.herstel) ? b.herstel.slice(0, 200) : [];
-  const out = await moveMany({ van, naar, regels, afbestellen: !!b.afbestellen, herstel }, who(req));
+  const out = await moveMany({ van, naar, regels, afbestellen: !!b.afbestellen, herstel, heropen: !!b.heropen }, who(req));
   res.json({ ok: true, ...out });
 }));
 week.put('/verdeling/aantal', wrap(async (req, res) => {
   const r = int(req.body?.regel_id), k = int(req.body?.klant_id), dz = int(req.body?.dozen);
   if (!r || !k || dz == null || dz < 0 || dz > 9999) return bad(res, 'Een heel aantal dozen.');
-  await setShare({ regel_id: r, klant_id: k, dozen: dz }, who(req));
+  await setShare({ regel_id: r, klant_id: k, dozen: dz, heropen: !!req.body?.heropen }, who(req));
   res.json({ ok: true });
 }));
 week.post('/weken/:maandag/voorstel', wrap(async (req, res) => {

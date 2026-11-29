@@ -243,6 +243,20 @@ const putShare = (c, regel_id, klant_id, dozen) => (dozen > 0
   ? c.query(`INSERT INTO verdeling (regel_id, klant_id, dozen, door) VALUES ($1, $2, $3, 'jan') ON CONFLICT (regel_id, klant_id) DO UPDATE SET dozen = EXCLUDED.dozen, door = 'jan'`, [regel_id, klant_id, dozen])
   : c.query('DELETE FROM verdeling WHERE regel_id = $1 AND klant_id = $2', [regel_id, klant_id]));
 
+// Jan changes the hand-out of a customer whose slip is already approved, and said yes to reopening it: the slip opens
+// again (same number; not when it is in Exact or the invoice was sent: reopenSlip refuses those), then the change goes in.
+async function reopenFor(maandag, klanten, wie) {
+  const ks = [...new Set(klanten.filter(Boolean).map(Number))];
+  if (!ks.length) return [];
+  const done = await rows(`SELECT id FROM pakbonnen WHERE maandag = $1 AND klant_id = ANY($2) AND status = 'akkoord'`, [maandag, ks]);
+  for (const s of done) {
+    await reopenSlip(s.id, wie);
+    await q('UPDATE pakbonnen SET pdf_id = NULL WHERE id = $1', [s.id]);
+  }
+  return done.map(s => s.id);
+}
+const mondayOf = async regel_id => (await one('SELECT p.maandag FROM partij_regels r JOIN partijen p ON p.id = r.partij_id WHERE r.id = $1', [regel_id]))?.maandag;
+
 async function lineFor(regel_id, klanten) {
   const r = await one(`SELECT r.id, r.product_id, p.maandag, p.nummer FROM partij_regels r JOIN partijen p ON p.id = r.partij_id WHERE r.id = $1`, [regel_id]);
   if (!r) throw fail('Deze regel bestaat niet meer.', 404);
@@ -256,9 +270,10 @@ async function lineFor(regel_id, klanten) {
 
 // Jan drags boxes of one shipment line from a customer (or the loods) to another customer (or the loods).
 // Without a number it moves all of them: all the customer has, or all that is free in the loods.
-export async function moveBoxes({ regel_id, van = null, naar = null, dozen = null }, wie) {
+export async function moveBoxes({ regel_id, van = null, naar = null, dozen = null, heropen = false }, wie) {
   if (van && naar && van === naar) return { verplaatst: 0 };
   if (!van && !naar) throw fail('Waar moeten de dozen heen?');
+  if (heropen) await reopenFor(await mondayOf(regel_id), [van, naar], wie);
   const { r, line, have } = await lineFor(regel_id, [van, naar]);
   const free = Math.max(0, line.rest);
   let n = dozen == null || dozen === '' ? null : Math.max(0, Math.round(Number(dozen)));
@@ -280,7 +295,7 @@ export async function moveBoxes({ regel_id, van = null, naar = null, dozen = nul
 // A customer's order, or part of it, in one go: every chosen line of his to another customer or to the loods (from the
 // loods too, for undo). When he does not want them any more ("afbestellen"), they also come off his order, so he does
 // not show as short. "herstel" puts orders back as they were (undo). One transaction; every line as moveBoxes would.
-export async function moveMany({ van = null, naar = null, regels = [], afbestellen = false, herstel = [] }, wie) {
+export async function moveMany({ van = null, naar = null, regels = [], afbestellen = false, herstel = [], heropen = false }, wie) {
   if (van && naar && van === naar) return { verplaatst: 0, regels: [], bestelling: [] };
   if (!van && !naar) throw fail('Waar moeten de dozen heen?');
   const want = regels.map(x => ({ id: Number(x.regel_id), dozen: x.dozen == null || x.dozen === '' ? null : Math.max(0, Math.round(Number(x.dozen))) })).filter(x => Number.isInteger(x.id) && x.id > 0);
@@ -289,6 +304,7 @@ export async function moveMany({ van = null, naar = null, regels = [], afbestell
   if (wk.length !== 1) throw fail('Deze regels horen niet bij één week.');
   const maandag = wk[0].maandag;
   const ks = [van, naar].filter(Boolean);
+  if (heropen) await reopenFor(maandag, ks, wie);
   const slip = await one(`SELECT s.nummer, k.naam FROM pakbonnen s JOIN klanten k ON k.id = s.klant_id WHERE s.maandag = $1 AND s.klant_id = ANY($2) AND s.status = 'akkoord' LIMIT 1`, [maandag, ks]);
   if (slip) throw fail(`De pakbon ${slip.nummer} van ${slip.naam} is al akkoord. Heropen hem eerst.`);
   const d = await weekData(maandag);
@@ -339,9 +355,10 @@ export async function moveMany({ van = null, naar = null, regels = [], afbestell
 }
 
 // Jan sets the number of boxes one customer gets from one shipment line (− and + on the line, or typed)
-export async function setShare({ regel_id, klant_id, dozen }, wie) {
+export async function setShare({ regel_id, klant_id, dozen, heropen = false }, wie) {
   const n = Math.round(Number(dozen));
   if (!Number.isInteger(n) || n < 0 || n > 9999) throw fail('Een heel aantal dozen.');
+  if (heropen) await reopenFor(await mondayOf(regel_id), [klant_id], wie);
   const { r } = await lineFor(regel_id, [klant_id]);
   const c = await pool.connect();
   try {
@@ -430,7 +447,8 @@ export async function markArrived(id, { binnen = true, regels = [] } = {}, wie) 
 
 // Something went wrong with an order: this customer gets nothing this week. A zero per product he asked for keeps the
 // proposal from giving him anything; his boxes go to whoever asked more, or stay free. Back with the proposal reset.
-export async function excludeCustomer(maandag, klant_id, wie) {
+export async function excludeCustomer(maandag, klant_id, wie, { heropen = false } = {}) {
+  if (heropen) await reopenFor(maandag, [klant_id], wie);
   const slip = await one(`SELECT nummer FROM pakbonnen WHERE maandag = $1 AND klant_id = $2 AND status = 'akkoord'`, [maandag, klant_id]);
   if (slip) throw fail(`De pakbon ${slip.nummer} van deze klant is al akkoord. Heropen hem eerst.`);
   const d = await weekData(maandag);

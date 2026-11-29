@@ -151,7 +151,10 @@ function board(d) {
   const ls = lines(d);
   if (!ls.length) return '<p class="empty">Nog niets te verdelen.</p>';
   const allIn = d.partijen.filter(p => p.regels.length).every(p => p.binnen_op);
-  const locked = new Set(d.akkoord), out = new Set(d.eruit.map(x => x.klant_id));
+  // only a slip that is in Exact or whose invoice was sent stays fixed; an approved one opens again when Jan changes it
+  const vp = d.vastPakbon || {};
+  const locked = new Set(d.akkoord.filter(k => vp[k]?.hard)), approved = new Set(d.akkoord.filter(k => !vp[k]?.hard));
+  const out = new Set(d.eruit.map(x => x.klant_id));
   const plaats = new Map((d.alleKlanten || []).map(k => [k.id, k.plaats]));
   const over = ls.filter(r => r.rest > 0), too = ls.filter(r => r.rest < 0), free = sum(over, r => r.rest);
   const anyJan = (d.vast || []).length > 0 || ls.some(r => r.verdeling.some(v => v.door === 'jan'));
@@ -195,14 +198,16 @@ function board(d) {
     const gist = [...k.items.map(i => `<span class="nw"><b>${fNum(i.v.dozen)}</b> ${h(`${i.r.product} ${i.r.maat}`)}</span>`), ...k.mist.map(t => `<span class="nw t-wait">mist <b>${fNum(t.gevraagd - t.krijgt)}</b> ${h(t.product)}</span>`)].join(' · ');
     const fold = !rowOpen.has(k.klant_id);
     const tot = `<span class="vr-t1"><b>${fNum(n)}</b> ${n === 1 ? 'doos' : 'dozen'}${asked !== n ? `, <span class="${n < asked ? 't-wait' : ''}">${asked ? `vroeg ${fNum(asked)}` : 'niet besteld'}</span>` : ''}</span>`;
-    const sub = [plaats.get(k.klant_id) ? h(plaats.get(k.klant_id)) : '', tot, lock ? '<span class="t-ok">pakbon akkoord</span>' : jan ? '<span class="vr-j">aangepast</span>' : ''].filter(Boolean).join(' · ');
-    const acts = lock ? '' : `${k.items.length ? `<button type="button" data-act="order" data-k="${k.klant_id}">Bestelling verplaatsen…</button>` : ''}${jan ? `<button type="button" data-act="reset" data-k="${k.klant_id}">Terug naar het voorstel</button>` : ''}${k.items.length ? `<button type="button" class="danger" data-act="eruit" data-k="${k.klant_id}" data-n="${h(k.klant)}">Eruit deze week</button>` : ''}`;
+    const state = lock ? `<span class="t-ok">${vp[k.klant_id].hard === 'exact' ? 'in Exact' : 'factuur verstuurd'}</span>`
+      : approved.has(k.klant_id) ? '<span class="t-ok" title="Wijzig je hier iets, dan gaat de pakbon weer open.">pakbon akkoord</span>' : jan ? '<span class="vr-j">aangepast</span>' : '';
+    const sub = [plaats.get(k.klant_id) ? h(plaats.get(k.klant_id)) : '', tot, state].filter(Boolean).join(' · ');
+    const acts = lock ? '' : `${k.items.length ? `<button type="button" data-act="order" data-k="${k.klant_id}">Bestelling verplaatsen…</button>` : ''}${jan && !approved.has(k.klant_id) ? `<button type="button" data-act="reset" data-k="${k.klant_id}">Terug naar het voorstel</button>` : ''}${approved.has(k.klant_id) ? `<a href="#/pakbon/${k.klant_id}?maandag=${d.maandag}">Pakbon bekijken</a>` : ''}${k.items.length ? `<button type="button" class="danger" data-act="eruit" data-k="${k.klant_id}" data-n="${h(k.klant)}">Eruit deze week</button>` : ''}`;
     // his name opens his order: all of it (or some lines) to another customer or the loods in one go
-    const nm = lock ? `<a class="vr-nm" href="#/pakbon/${k.klant_id}?maandag=${d.maandag}" title="De pakbon is akkoord. Heropen hem om te wijzigen.">${h(k.klant)}</a>`
+    const nm = lock ? `<a class="vr-nm" href="#/pakbon/${k.klant_id}?maandag=${d.maandag}" title="${vp[k.klant_id].hard === 'exact' ? 'Deze factuur staat al in Exact.' : 'Deze factuur is al verstuurd.'} Wijzigen kan hier niet meer.">${h(k.klant)}</a>`
       : k.items.length ? `<button type="button" class="vr-nm" data-act="order" data-k="${k.klant_id}" title="${h(`Bestelling van ${k.klant}: verplaatsen naar een andere klant of de loods`)}">${h(k.klant)}</button>` : `<b>${h(k.klant)}</b>`;
-    const menu = lock ? `<a class="vr-lk" href="#/pakbon/${k.klant_id}?maandag=${d.maandag}" title="De pakbon is akkoord. Heropen hem om te wijzigen." aria-label="${h(`Pakbon van ${k.klant}: heropen om te wijzigen`)}">${icon('file')}</a>`
+    const menu = lock ? `<a class="vr-lk" href="#/pakbon/${k.klant_id}?maandag=${d.maandag}" title="${vp[k.klant_id].hard === 'exact' ? 'Deze factuur staat al in Exact.' : 'Deze factuur is al verstuurd.'}" aria-label="${h(`Pakbon van ${k.klant}`)}">${icon('file')}</a>`
       : acts ? `<details class="vr-m"><summary title="Meer" aria-label="${h(`Meer voor ${k.klant}`)}">${icon('more')}</summary><div class="vr-mm">${acts}</div></details>` : '';
-    return `<article class="vr${lock ? ' is-locked' : ''}${k.items.length ? '' : ' is-empty'}${fold ? ' is-fold' : ''}" data-drop="klant" data-k="${k.klant_id}" data-name="${h(k.klant)}">
+    return `<article class="vr${lock ? ' is-locked' : ''}${approved.has(k.klant_id) ? ' is-akkoord' : ''}${k.items.length ? '' : ' is-empty'}${fold ? ' is-fold' : ''}" data-drop="klant" data-k="${k.klant_id}" data-name="${h(k.klant)}">
       <div class="vr-k">${nm}${sub ? `<small>${sub}</small>` : ''}</div>
       <button type="button" class="vr-t" data-act="row" aria-expanded="${!fold}" aria-label="${h(`${fold ? 'Regels tonen' : 'Regels verbergen'}: ${k.klant}`)}">${icon('back')}</button>
       <div class="vr-l">${blocks}</div><button type="button" class="vr-sum" data-act="row" tabindex="-1">${gist}</button>${menu}
@@ -402,31 +407,58 @@ export async function render(params, query) {
 // ---------------------------------------------------------------- moving boxes: dragging, the move dialog, − and +
 const move = body => api('/week/verdeling/verplaats', { method: 'POST', body });
 const nameOf = k => (last.alleKlanten || []).find(x => x.id === k)?.naam || last.klanten.find(x => x.klant_id === k)?.klant || 'de klant';
-async function moved(out, { r, van, naar, what }) {
+async function moved(out, { r, van, naar, what, heropen = false }) {
   const n = out.verplaatst;
-  toast(`${fNum(n)} ${n === 1 ? 'doos' : 'dozen'} ${what} naar ${naar ? nameOf(naar) : 'de loods'}.`, {
+  toast(`${fNum(n)} ${n === 1 ? 'doos' : 'dozen'} ${what} naar ${naar ? nameOf(naar) : 'de loods'}.${heropen ? ' De pakbon is weer open: maak hem opnieuw bij stap 4.' : ''}`, {
     label: 'Ongedaan maken',
     run: () => move({ regel_id: r, van: naar, naar: van, dozen: n }).then(() => { toast('Teruggezet.'); opened.add('verdelen'); ctxRef.refresh(); }).catch(x => toast(x.message)),
   });
   opened.add('verdelen');
   await ctxRef.refresh();
 }
+// an approved slip opens again when Jan changes that customer; one in Exact or sent never (the server refuses those too)
+const fixed = d => new Set((d.akkoord || []).filter(k => d.vastPakbon?.[k]?.hard));
+const approvedIn = (d, ks) => [...new Set(ks.filter(Boolean))].filter(k => d.vastPakbon?.[k] && !d.vastPakbon[k].hard);
+const reopenNote = d => (Object.values(d.vastPakbon || {}).some(x => !x.hard)
+  ? '<p class="small faint" style="margin-top:8px">Kies je een klant waarvan de pakbon al akkoord is, dan gaat die pakbon weer open. Maak hem daarna opnieuw bij stap 4; het factuurnummer blijft.</p>' : '');
+const optName = (d, x) => `${h(x.naam)}${x.plaats ? ` · ${h(x.plaats)}` : ''}${d.vastPakbon?.[x.id] ? ' · pakbon akkoord' : ''}`;
+// asks once before a change reopens approved slips: true to go on (with "heropen"), false when Jan says no
+function confirmReopen(ks) {
+  const vp = last.vastPakbon || {}, list = ks.map(k => `${nameOf(k)} (${vp[k].nummer})`).join(' en ');
+  return new Promise(resolve => {
+    dialog({
+      title: ks.length === 1 ? 'Deze pakbon is al gemaakt' : 'Deze pakbonnen zijn al gemaakt', ok: 'Heropenen en wijzigen',
+      body: `<p>De pakbon en factuur van ${h(list)} ${ks.length === 1 ? 'is' : 'zijn'} al akkoord. Wijzig je dit, dan ${ks.length === 1 ? 'gaat hij' : 'gaan ze'} weer open en maak je ${ks.length === 1 ? 'hem' : 'ze'} daarna opnieuw bij stap 4. Het factuurnummer blijft hetzelfde.</p>`,
+      onOk: async () => resolve(true),
+    });
+    document.getElementById('dlg').addEventListener('close', () => resolve(false), { once: true });
+  });
+}
+// before a change from the board: ask about approved slips; null means Jan said no (the board is drawn again)
+async function reopenFirst(ks) {
+  const soft = approvedIn(last, ks);
+  if (!soft.length) return false;
+  if (await confirmReopen(soft)) return true;
+  opened.add('verdelen'); ctxRef.refresh();
+  return null;
+}
 function moveDialog({ r, van, n, what }) {
-  const d = last, locked = new Set(d.akkoord);
+  const d = last, locked = fixed(d);
   const thisWeek = new Set([...d.klanten.map(k => k.klant_id), ...Object.keys(d.gevraagd || {}).map(Number)]);
-  const opt = k => `<option value="${k.id}">${h(k.naam)}${k.plaats ? ` · ${h(k.plaats)}` : ''}</option>`;
+  const opt = k => `<option value="${k.id}">${optName(d, k)}</option>`;
   const all = (d.alleKlanten || []).filter(k => k.id !== van && !locked.has(k.id));
   const week = all.filter(k => thisWeek.has(k.id)), rest = all.filter(k => !thisWeek.has(k.id));
   dialog({
     title: `${what} verplaatsen`, ok: 'Verplaatsen',
     body: `<p class="small muted" style="margin-bottom:10px">${van ? `${h(nameOf(van))} heeft ${fNum(n)} ${n === 1 ? 'doos' : 'dozen'} van deze regel.` : `${fNum(n)} ${n === 1 ? 'doos staat' : 'dozen staan'} vrij in de loods.`}</p>
       <label class="f">Naar<select name="naar">${van ? '<option value="loods">De loods (vrij houden)</option>' : ''}${week.length ? `<optgroup label="Klanten van deze week">${week.map(opt).join('')}</optgroup>` : ''}${rest.length ? `<optgroup label="Andere klanten">${rest.map(opt).join('')}</optgroup>` : ''}</select></label>
-      <label class="f">Hoeveel dozen<input type="number" name="dozen" inputmode="numeric" min="1" max="${n}" value="${n}" required></label>`,
+      <label class="f">Hoeveel dozen<input type="number" name="dozen" inputmode="numeric" min="1" max="${n}" value="${n}" required></label>${reopenNote(d)}`,
     onOk: async v => {
       const naar = v.naar === 'loods' ? null : Number(v.naar), dz = Math.round(Number(v.dozen));
       if (!(dz >= 1 && dz <= n)) throw new Error(`Kies 1 tot ${n} dozen.`);
-      const out = await move({ regel_id: r, van, naar, dozen: dz });
-      await moved(out, { r, van, naar, what });
+      const heropen = approvedIn(d, [van, naar]).length > 0;
+      const out = await move({ regel_id: r, van, naar, dozen: dz, heropen });
+      await moved(out, { r, van, naar, what, heropen });
     },
   });
 }
@@ -434,12 +466,12 @@ function moveDialog({ r, van, n, what }) {
 // A customer's order in one go: all his lines (or the ones Jan leaves ticked) to another customer or the loods. When he
 // does not want them any more they also come off his order, so he does not show as short. Undo puts all of it back.
 function orderDialog(k) {
-  const d = last, locked = new Set(d.akkoord), name = nameOf(k);
+  const d = last, locked = fixed(d), name = nameOf(k);
   const mine = lines(d).flatMap(r => r.verdeling.filter(v => v.klant_id === k && v.dozen > 0).map(v => ({ r, n: v.dozen })));
   if (!mine.length) { toast(`${name} krijgt deze week niets van wat er binnen is.`); return; }
   const total = sum(mine, x => x.n), multi = new Set(lines(d).map(r => r.nummer)).size > 1;
   const thisWeek = new Set([...d.klanten.map(x => x.klant_id), ...Object.keys(d.gevraagd || {}).map(Number)]);
-  const opt = x => `<option value="${x.id}">${h(x.naam)}${x.plaats ? ` · ${h(x.plaats)}` : ''}</option>`;
+  const opt = x => `<option value="${x.id}">${optName(d, x)}</option>`;
   const all = (d.alleKlanten || []).filter(x => x.id !== k && !locked.has(x.id));
   const week = all.filter(x => thisWeek.has(x.id)), rest = all.filter(x => !thisWeek.has(x.id));
   dialog({
@@ -447,19 +479,20 @@ function orderDialog(k) {
     body: `<p class="small muted" style="margin-bottom:10px">Hij krijgt ${fNum(total)} ${total === 1 ? 'doos' : 'dozen'}. Wil hij ze niet meer, of moeten ze naar een ander? Kies waarheen, en vink uit wat hij wel houdt.</p>
       <label class="f">Naar<select name="naar"><option value="loods">De loods (vrij houden)</option>${week.length ? `<optgroup label="Klanten van deze week">${week.map(opt).join('')}</optgroup>` : ''}${rest.length ? `<optgroup label="Andere klanten">${rest.map(opt).join('')}</optgroup>` : ''}</select></label>
       <fieldset class="od"><legend>Wat gaat er weg</legend>${mine.map(({ r, n }) => `<label class="od-i"><input type="checkbox" name="r" value="${r.id}" checked><span><b>${fNum(n)}</b> ${h(r.product)} ${h(r.maat)}${multi ? ` <small>${h(r.regio)} · ${h(r.nummer)}</small>` : ''}</span></label>`).join('')}</fieldset>
-      <label class="od-i od-af"><input type="checkbox" name="af" value="1" checked><span>Hij wil ze niet meer: ook van zijn bestelling af <small>Anders staat hij als tekort.</small></span></label>`,
+      <label class="od-i od-af"><input type="checkbox" name="af" value="1" checked><span>Hij wil ze niet meer: ook van zijn bestelling af <small>Anders staat hij als tekort.</small></span></label>${reopenNote(d)}`,
     onOk: async (v, dlg) => {
       const ids = [...dlg.querySelectorAll('input[name="r"]:checked')].map(x => Number(x.value));
       if (!ids.length) throw new Error('Vink aan wat er weg moet.');
       const naar = v.naar === 'loods' ? null : Number(v.naar), af = !!dlg.querySelector('input[name="af"]:checked');
-      const out = await api('/week/verdeling/verplaats-veel', { method: 'POST', body: { van: k, naar, regels: ids.map(id => ({ regel_id: id })), afbestellen: af } });
-      await movedMany(out, { van: k, naar, af });
+      const heropen = approvedIn(d, [k, naar]).length > 0;
+      const out = await api('/week/verdeling/verplaats-veel', { method: 'POST', body: { van: k, naar, regels: ids.map(id => ({ regel_id: id })), afbestellen: af, heropen } });
+      await movedMany(out, { van: k, naar, af, heropen });
     },
   });
 }
-async function movedMany(out, { van, naar, af }) {
+async function movedMany(out, { van, naar, af, heropen = false }) {
   const n = out.verplaatst;
-  toast(`${fNum(n)} ${n === 1 ? 'doos' : 'dozen'} van ${nameOf(van)} naar ${naar ? nameOf(naar) : 'de loods'}${af && out.bestelling.length ? ', en van zijn bestelling af' : ''}.`, {
+  toast(`${fNum(n)} ${n === 1 ? 'doos' : 'dozen'} van ${nameOf(van)} naar ${naar ? nameOf(naar) : 'de loods'}${af && out.bestelling.length ? ', en van zijn bestelling af' : ''}.${heropen ? ' De pakbon is weer open: maak hem opnieuw bij stap 4.' : ''}`, {
     label: 'Ongedaan maken',
     run: () => api('/week/verdeling/verplaats-veel', { method: 'POST', body: { van: naar, naar: van, regels: out.regels, herstel: out.bestelling } })
       .then(() => { toast('Teruggezet.'); opened.add('verdelen'); ctxRef.refresh(); }).catch(x => toast(x.message)),
@@ -564,8 +597,10 @@ async function dropOn(chip, zone) {
   // the line moves at once; the desk saves it and draws the hand-out again
   const list = naar ? zone.querySelector('.vk-l') : null;
   if (list) list.append(chip); else chip.remove();
-  const out = await move({ regel_id: r, van, naar });
-  await moved(out, { r, van, naar, what });
+  const heropen = await reopenFirst([van, naar]);
+  if (heropen === null) return;
+  const out = await move({ regel_id: r, van, naar, heropen });
+  await moved(out, { r, van, naar, what, heropen });
 }
 
 export function mount(ctx) {
@@ -596,7 +631,9 @@ export async function onChange(e, ctx) {
   if (el.dataset.cnt) { changeCount(Number(el.dataset.r), el.dataset.cnt, el.value); return; }
   if (el.dataset.share == null) return;
   const n = Math.max(0, Math.round(Number(el.value) || 0));
-  await api('/week/verdeling/aantal', { method: 'PUT', body: { regel_id: Number(el.dataset.r), klant_id: Number(el.dataset.k), dozen: n } }).then(() => toast('Aangepast.')).catch(x => toast(x.message));
+  const heropen = await reopenFirst([Number(el.dataset.k)]);
+  if (heropen === null) return;
+  await api('/week/verdeling/aantal', { method: 'PUT', body: { regel_id: Number(el.dataset.r), klant_id: Number(el.dataset.k), dozen: n, heropen } }).then(() => toast(heropen ? 'Aangepast; de pakbon is weer open.' : 'Aangepast.')).catch(x => toast(x.message));
   opened.add('verdelen');
   ctx.refresh();
 }
@@ -665,8 +702,11 @@ export const actions = {
   sh: async (el, ctx) => {
     const r = lines(last).find(x => x.id === Number(el.dataset.r)), k = Number(el.dataset.k), dir = el.dataset.d;
     const cur = r?.verdeling.find(v => v.klant_id === k)?.dozen || 0, n = Math.max(0, cur + Number(dir));
+    const heropen = await reopenFirst([k]);
+    if (heropen === null) return;
     el.disabled = true;
-    await api('/week/verdeling/aantal', { method: 'PUT', body: { regel_id: r.id, klant_id: k, dozen: n } });
+    await api('/week/verdeling/aantal', { method: 'PUT', body: { regel_id: r.id, klant_id: k, dozen: n, heropen } });
+    if (heropen) toast(`De pakbon van ${nameOf(k)} is weer open. Maak hem opnieuw bij stap 4.`);
     opened.add('verdelen');
     await ctx.refresh();
     document.querySelector(`.cl[data-r="${r.id}"][data-k="${k}"] [data-act="sh"][data-d="${dir}"]:not(:disabled)`)?.focus({ preventScroll: true });
@@ -675,9 +715,11 @@ export const actions = {
   mv: el => { if (!justDragged()) moveDialog({ r: Number(el.dataset.r), van: Number(el.dataset.k) || null, n: Number(el.dataset.n), what: el.dataset.what }); },
   give: async (el, ctx) => {
     const r = Number(el.dataset.r), naar = Number(el.dataset.k), what = lines(last).find(x => x.id === r);
-    const out = await move({ regel_id: r, van: null, naar, dozen: Number(el.dataset.n) });
+    const heropen = await reopenFirst([naar]);
+    if (heropen === null) return;
+    const out = await move({ regel_id: r, van: null, naar, dozen: Number(el.dataset.n), heropen });
     opened.add('loods');
-    await moved(out, { r, van: null, naar, what: what ? `${what.product} ${what.maat}` : '' });
+    await moved(out, { r, van: null, naar, what: what ? `${what.product} ${what.maat}` : '', heropen });
   },
   reset: async (el, ctx) => {
     await api(`/week/weken/${last.maandag}/voorstel`, { method: 'POST', body: { klant_id: Number(el.dataset.k) } });
@@ -695,11 +737,14 @@ export const actions = {
     await ctx.refresh();
     if (!el.dataset.terug) document.getElementById('mon-pakbon')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   },
-  eruit: (el, ctx) => dialog({
-    title: `${el.dataset.n} eruit deze week?`, ok: 'Eruit', danger: true,
-    body: '<p>Hij krijgt deze week niets en er komt geen pakbon. Zijn dozen gaan naar wie meer vroeg, of blijven vrij in de loods. Je kunt hem terugzetten zolang de pakbonnen nog niet gemaakt zijn.</p>',
-    onOk: async () => { await api(`/week/weken/${last.maandag}/klant-eruit`, { method: 'POST', body: { klant_id: Number(el.dataset.k) } }); opened.add('verdelen'); toast(`${el.dataset.n} staat eruit.`); ctx.refresh(); },
-  }),
+  eruit: (el, ctx) => {
+    const k = Number(el.dataset.k), again = approvedIn(last, [k]).length > 0;
+    dialog({
+      title: `${el.dataset.n} eruit deze week?`, ok: 'Eruit', danger: true,
+      body: `<p>Hij krijgt deze week niets en er komt geen pakbon. Zijn dozen gaan naar wie meer vroeg, of blijven vrij in de loods. Je kunt hem terugzetten zolang de pakbonnen nog niet gemaakt zijn.</p>${again ? `<p>Zijn pakbon (${h(last.vastPakbon[k].nummer)}) was al akkoord; die gaat weer open.</p>` : ''}`,
+      onOk: async () => { await api(`/week/weken/${last.maandag}/klant-eruit`, { method: 'POST', body: { klant_id: k, heropen: again } }); opened.add('verdelen'); toast(`${el.dataset.n} staat eruit.`); ctx.refresh(); },
+    });
+  },
   maak: (el, ctx) => {
     const ready = slipsOf.slips.filter(x => x.status === 'klaar');
     dialog({

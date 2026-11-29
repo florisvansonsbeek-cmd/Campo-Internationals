@@ -167,8 +167,8 @@ export async function rules({ jaar = Number(today().slice(0, 4)) } = {}) {
     'Wat geen klant heeft, blijft als rest in zijn batch staan en kan later nog weg. Het telt mee in netto nul zodra het verkocht is.', 'Campo',
     info('Op het Overzicht staat bovenaan wat nog geen bestemming heeft.', { link: { href: '#/inkoop', tekst: 'Naar het overzicht' } }));
   add('wel', 'Voorraad en batches', 'Een klant een week overslaan of de verdeling aanpassen',
-    'Tot de pakbon akkoord is, kan Jan aantallen aanpassen of een klant er een week uit zetten (Maandag, controleren). Daarna eerst de pakbon heropenen.', 'Campo',
-    info('Bij Maandag, stap Controleren.', { link: { href: '#/maandag?deel=check', tekst: 'Naar Maandag' } }));
+    'Jan kan bij Maandag, stap Verdelen, aantallen aanpassen, planten naar een andere klant of de loods slepen of een klant er een week uit zetten. Is de pakbon van die klant al akkoord, dan vraagt de desk eerst of hij weer open mag (zelfde factuurnummer, daarna opnieuw akkoord). Staat de factuur al in Exact of is hij verstuurd, dan kan dat niet meer: dan een creditnota.', 'Campo',
+    info('Bij Maandag, stap Verdelen.', { link: { href: '#/maandag?deel=verdelen', tekst: 'Naar Maandag' } }));
   add('wel', 'Plantenpaspoort', 'Het plantenpaspoort op het etiket én op de pakbon',
     'Het plantenpaspoort hoort aan de handelseenheid (de doos of bos). Campo zet A, B, C en D ook op de pakbon en factuur, zodat elke klant kan terugvinden waar zijn planten vandaan komen.', 'EU 2016/2031; Campo',
     info('Elke pakbon en factuur van de desk heeft het plantenpaspoort per soort en batch.'));

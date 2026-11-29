@@ -1094,6 +1094,8 @@ table.cnt tr.is-ch{background:var(--o-bg)}
 .vr-mm button{display:block;width:100%;padding:8px 10px;border:0;border-radius:5px;background:none;font:inherit;font-size:13.5px;text-align:left;color:var(--ink);cursor:pointer;white-space:nowrap}
 .vr-mm button:hover{background:var(--paper)}
 .vr-mm button.danger{color:var(--warn)}
+.vr-mm a{display:block;padding:8px 10px;border-radius:5px;font-size:13.5px;color:var(--ink);text-decoration:none;white-space:nowrap}
+.vr-mm a:hover{background:var(--paper)}
 .vr-lk{grid-area:m;justify-self:end;display:grid;place-items:center;width:30px;height:30px;border-radius:5px;color:var(--leaf)}
 .vr-lk:hover{background:var(--paper-2)}
 .vr-lk svg{width:16px;height:16px}
