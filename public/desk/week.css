@@ -1049,10 +1049,10 @@ table.cnt tr.is-ch{background:var(--o-bg)}
 .vd-leg{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 8px;font-size:12.5px;color:var(--ink-3)}
 .vd-leg span{display:inline-flex;align-items:center;gap:6px}
 .cl-g{display:inline-grid;place-items:center;min-width:26px;height:20px;padding:0 5px;border-radius:4px;background:var(--paper-2);font:700 10.5px/1 var(--sans);font-style:normal;letter-spacing:.05em;color:var(--ink-2);list-style:none}
-/* the list: name, how many, the lines, a menu */
+/* the list: the customer (with how many under his name), his lines, a menu */
 #mon-verdelen>.body{container-type:inline-size}
 .vt{border:1px solid var(--line-2);border-radius:7px;background:var(--sheet)}
-.vr{display:grid;grid-template-columns:minmax(150px,210px) 70px minmax(0,1fr) 30px;grid-template-areas:"k n l m";gap:5px 14px;align-items:start;padding:7px 10px 7px 12px;border-bottom:1px solid var(--line);transition:background .12s}
+.vr{display:grid;grid-template-columns:minmax(150px,190px) minmax(0,1fr) 30px;grid-template-areas:"k l m";gap:5px 14px;align-items:start;padding:7px 10px 7px 12px;border-bottom:1px solid var(--line);transition:background .12s}
 .vt>.vr:first-child{border-radius:6px 6px 0 0}
 .vt>.vr:last-child{border-bottom:0;border-radius:0 0 6px 6px}
 .vr-k{grid-area:k;display:grid;align-content:start;min-width:0;padding-top:4px}
@@ -1060,8 +1060,11 @@ table.cnt tr.is-ch{background:var(--o-bg)}
 .vr-nm{justify-self:start;padding:0;border:0;background:none;font-family:inherit;color:var(--ink);text-align:left;text-decoration:none;cursor:pointer}
 .vr-nm:hover{color:var(--forest);text-decoration:underline;text-underline-offset:2px}
 .vr-nm:focus-visible{outline:2px solid var(--leaf);outline-offset:2px;border-radius:3px}
-.vr-ob{justify-self:start;margin-top:6px}
-.vr-ob svg{width:14px;height:14px}
+.vr-k small{font-size:12px;line-height:1.45;color:var(--ink-3)}
+.vr-k small b{font-size:12.5px;color:var(--ink);font-variant-numeric:tabular-nums}
+.vr-k small .t-wait{font-weight:600}
+.vr-t1{white-space:nowrap}
+.vr-j{color:var(--brass);font-weight:600}
 /* the order dialog: where to, and which lines go */
 .od{display:grid;gap:2px;max-height:42vh;overflow:auto;margin:12px 0 10px;padding:6px 12px 8px;border:1px solid var(--line-2);border-radius:6px}
 .od legend{padding:0 4px;font-size:12.5px;color:var(--ink-3)}
@@ -1070,15 +1073,9 @@ table.cnt tr.is-ch{background:var(--o-bg)}
 .od-i small{color:var(--ink-3);font-size:12px}
 .od-af{padding:4px 2px}
 .od-af small{display:block}
-.vr-k small{font-size:12px;color:var(--ink-3)}
-.vr-j{color:var(--brass);font-weight:600}
-.vr-n{grid-area:n;display:grid;justify-items:end;padding-top:4px;font-size:12.5px;color:var(--ink-3);white-space:nowrap}
-.vr-n b{font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums}
-.vr-n small{font-size:11.5px}
-.vr-n small.t-wait{font-weight:600}
 .vr-l{grid-area:l;display:grid;gap:4px;min-width:0}
 .cl-grp{display:flex;align-items:flex-start;gap:6px;min-width:0}
-.cl-grp>.cl-g{flex:none;margin-top:5px}
+.cl-grp>.cl-g{flex:none;margin-top:6px}
 .vr .vk-l{display:flex;flex-wrap:wrap;align-items:center;gap:4px 5px;flex:1;min-width:0;margin:0;padding:0;list-style:none}
 .vr.is-locked{background:var(--paper)}
 .vr.is-locked .vr-k b{color:var(--ink-2)}
@@ -1087,7 +1084,7 @@ table.cnt tr.is-ch{background:var(--o-bg)}
 .vr-new svg{width:16px;height:16px;flex:none}
 .vr-new b{color:var(--ink-2)}
 .vr-new small{font-size:12.5px}
-/* a customer's menu: back to the proposal, out this week */
+/* a customer's menu: his whole order, back to the proposal, out this week */
 .vr-m{grid-area:m;position:relative;justify-self:end}
 .vr-m>summary{display:grid;place-items:center;width:30px;height:30px;border-radius:5px;color:var(--ink-3);cursor:pointer;list-style:none}
 .vr-m>summary::-webkit-details-marker{display:none}
@@ -1100,67 +1097,48 @@ table.cnt tr.is-ch{background:var(--o-bg)}
 .vr-lk{grid-area:m;justify-self:end;display:grid;place-items:center;width:30px;height:30px;border-radius:5px;color:var(--leaf)}
 .vr-lk:hover{background:var(--paper-2)}
 .vr-lk svg{width:16px;height:16px}
-/* one line: how many and what; drags by its grip (or anywhere with a mouse); a click opens − and + and the arrow */
-.cl{display:inline-flex;align-items:center;max-width:100%;min-height:30px;padding:0 8px 0 0;border:1px solid var(--line-2);border-radius:6px;background:var(--paper);font-size:13px;cursor:grab;user-select:none;-webkit-user-select:none;list-style:none}
+/* one line: the grip, the number with − and + (changes at once), the plant (a click moves it); drags by the grip, or
+   with a mouse anywhere but the number */
+.cl{display:inline-flex;align-items:center;max-width:100%;min-height:30px;padding:0 9px 0 0;border:1px solid var(--line-2);border-radius:6px;background:var(--paper);font-size:13px;cursor:grab;user-select:none;-webkit-user-select:none;list-style:none}
 .cl:hover{border-color:var(--ink-3)}
-.cl .grip{display:grid;place-items:center;width:18px;align-self:stretch;flex:none;color:var(--ink-3);cursor:grab;touch-action:none}
+.cl .grip{display:grid;place-items:center;width:17px;align-self:stretch;flex:none;color:var(--ink-3);cursor:grab;touch-action:none}
 .cl .grip svg{width:13px;height:13px}
+.cl .stp.xs{height:24px;margin-right:7px;border-radius:4px;cursor:default}
+.cl .stp.xs .stp-b{width:21px;min-height:0}
+.cl .stp.xs .stp-b svg{width:12px;height:12px}
+.cl .stp.xs input{width:32px;min-height:0;font-size:13px;user-select:text;-webkit-user-select:text}
 .cl-b{display:inline-flex;align-items:baseline;gap:5px;min-width:0;padding:5px 0;border:0;background:none;font:inherit;color:var(--ink);text-align:left;cursor:inherit}
+.cl-b:hover .cl-p{text-decoration:underline;text-decoration-color:var(--ink-3);text-underline-offset:2px}
 .cl-b:focus-visible{outline:2px solid var(--leaf);outline-offset:2px;border-radius:3px}
 .cl-n{font-weight:700;font-variant-numeric:tabular-nums}
 .cl-p{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cl-e,.cl-s,.cl-x{display:none}
-.cl.is-open{background:var(--sheet);border-color:var(--forest);box-shadow:0 0 0 1px var(--forest);cursor:default}
-.cl.is-open .cl-b{cursor:pointer}
-.cl.is-open .cl-n{display:none}
-.cl.is-open{flex-wrap:wrap;row-gap:2px}
-.cl.is-open .cl-e{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:3px -3px 3px 10px}
-.cl .stp.sm .stp-b{width:26px;min-height:26px}
-.cl .stp.sm input{width:40px;min-height:26px}
-.cl-v{font-size:11.5px;color:var(--ink-3);white-space:nowrap}
-select.cl-to{width:auto;height:26px;min-height:0;max-width:104px;padding:0 4px;border:1px solid var(--line-2);border-radius:5px;background:var(--sheet);font:inherit;font-size:12.5px;color:var(--ink);cursor:pointer}
-.cl-to:hover{border-color:var(--ink-3)}
-.cl-to:focus-visible{outline:2px solid var(--leaf);outline-offset:1px}
+.cl-s,.cl-x{display:none}
 .cl.is-jan{box-shadow:inset 3px 0 0 var(--brass)}
-.cl.is-jan.is-open{box-shadow:inset 3px 0 0 var(--brass),0 0 0 1px var(--forest)}
-.cl.is-locked{padding-left:8px;background:var(--sheet);cursor:default}
+.cl.is-locked{gap:5px;padding-left:9px;background:var(--sheet);cursor:default}
 .cl.is-locked:hover{border-color:var(--line-2)}
 .cl.is-dragging{opacity:.35}
-/* "Aanpassen": every line open, as a tidy list: the plant, then − and +, what he asked, and "Naar…" in columns */
-.vt.is-edit .vk-l{display:grid;grid-template-columns:minmax(0,600px);gap:4px}
-.vt.is-edit .cl{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;width:100%;padding-right:0;background:var(--sheet);border-color:var(--line-2);box-shadow:none;cursor:grab}
-.vt.is-edit .cl.is-jan{box-shadow:inset 3px 0 0 var(--brass)}
-.vt.is-edit .cl .cl-b{cursor:grab}
-.vt.is-edit .cl.is-open .cl-e{display:grid;grid-template-columns:auto 84px 124px;align-items:center;gap:6px;margin:3px 4px 3px 10px}
-.vt.is-edit select.cl-to{width:100%;max-width:none}
-.vt.is-edit .cl-m{justify-self:start}
-@container (max-width:620px){
-  .vt.is-edit .cl{grid-template-columns:26px minmax(0,1fr)}
-  .vt.is-edit .cl.is-open .cl-e{grid-column:1/-1;grid-template-columns:auto auto minmax(0,1fr);margin:0 6px 6px 8px}
-}
 /* what a customer asked for and does not get */
 .cl-m{display:inline-flex;align-items:baseline;gap:4px;min-height:30px;padding:5px 9px;border:1px dashed var(--wait);border-radius:6px;background:var(--wait-bg);color:var(--wait);font-size:12.5px;list-style:none}
 @media (pointer:coarse){
-  .cl{min-height:36px}
+  .cl{min-height:38px}
   .cl .grip{width:26px}
   .cl .grip svg{width:15px;height:15px}
-  .cl .stp.sm .stp-b{width:34px;min-height:34px}
-  .cl .stp.sm input{min-height:34px}
-  select.cl-to{height:34px;max-width:132px}
-  .cl-m{min-height:36px}
+  .cl .stp.xs{height:32px}
+  .cl .stp.xs .stp-b{width:32px}
+  .cl .stp.xs .stp-b svg{width:14px;height:14px}
+  .cl .stp.xs input{width:38px}
+  .cl-m{min-height:38px}
+  .cl-grp>.cl-g{margin-top:9px}
 }
-@media (pointer:coarse){.cl-grp>.cl-g{margin-top:8px}}
 /* narrower (a tablet): the lines under the name, the full width */
 .vr-t,.vr-sum,.vd-h2{display:none}
 @container (max-width:760px){
-  .vr{grid-template-columns:minmax(0,1fr) auto 30px;grid-template-areas:"k n m" "l l l";gap:6px 10px;padding:8px 8px 9px 10px}
+  .vr{grid-template-columns:minmax(0,1fr) 30px;grid-template-areas:"k m" "l l";gap:6px 10px;padding:8px 8px 9px 10px}
   .vr-k{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 7px;padding-top:5px}
-  .vr-n{display:flex;align-items:baseline;gap:8px;padding-top:5px}
 }
 /* a phone: every customer one short row with what he gets in words; a tap opens his lines to change or drag */
 @container (max-width:520px){
-  .vr{grid-template-columns:minmax(0,1fr) auto 30px 30px;grid-template-areas:"k n t m" "l l l l";row-gap:4px}
-  .vr-n small{display:none}
+  .vr{grid-template-columns:minmax(0,1fr) 30px 30px;grid-template-areas:"k t m" "l l l";row-gap:4px}
   .vr-t{grid-area:t;display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:5px;background:none;color:var(--ink-3);cursor:pointer}
   .vr-t svg{width:16px;height:16px;transform:rotate(90deg);transition:transform .15s}
   .vr.is-fold .vr-t svg{transform:rotate(-90deg)}
@@ -1178,7 +1156,7 @@ select.cl-to{width:auto;height:26px;min-height:0;max-width:104px;padding:0 4px;b
   .vd-leg{gap:2px 14px}
 }
 .dnd-ghost{position:fixed;left:0;top:0;z-index:90;margin:0;pointer-events:none;box-shadow:0 12px 32px rgba(18,38,30,.22);border-color:var(--forest);background:var(--sheet);list-style:none}
-.dnd-ghost .cl-s,.dnd-ghost .cl-x,.dnd-ghost .cl-e{display:none}
+.dnd-ghost .cl-s,.dnd-ghost .cl-x{display:none}
 body.dnd-on,body.dnd-on *{cursor:grabbing!important;user-select:none!important;-webkit-user-select:none!important}
 [data-drop].is-over{border-color:var(--leaf);border-style:solid;background:var(--leaf-bg);box-shadow:0 0 0 2px var(--leaf)}
 .vr[data-drop].is-over{box-shadow:inset 0 0 0 2px var(--leaf)}
