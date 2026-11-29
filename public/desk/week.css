@@ -249,11 +249,31 @@ table.klanten td{vertical-align:middle}
   .tabs-m a{font-size:10.5px;padding:6px 0}
 }
 
-/* ---------- print: the hand-out list for the hall, nothing else ---------- */
+/* ---------- print: the hand-out list for the hall, or what should come in (for counting); nothing else ---------- */
 @media print{
   @page{margin:14mm}
   body{background:#fff}
-  .top,.rail,.tabs-m,.toast,.monday>:not(.hall){display:none!important}
+  .top,.rail,.tabs-m,.toast,.monday>:not(.print-only){display:none!important}
+  body[data-print="binnen"] .hall,body:not([data-print="binnen"]) .inl{display:none!important}
+  .inl h1{font:600 22px var(--serif);margin:0 0 4px}
+  .inl-s{font-size:12px;color:#444;margin:0 0 12px}
+  .inl-p{break-inside:avoid;margin:0 0 14px}
+  .inl h2{font:700 15px var(--sans);margin:0 0 4px;padding-bottom:3px;border-bottom:2px solid #333}
+  .inl h2 small{font-weight:400;font-size:12px;color:#555;margin-left:6px}
+  .inl table{width:100%;border-collapse:collapse;font-size:12.5px;table-layout:fixed}
+  .inl th:nth-child(2),.inl th:nth-child(3){width:62px}
+  .inl th:nth-child(4){width:76px}
+  .inl th:nth-child(5),.inl th:nth-child(6){width:64px}
+  .inl th:nth-child(7){width:26%}
+  .inl th{font-size:11px;font-weight:700;text-align:left;color:#444;padding:3px 6px;border-bottom:1px solid #999}
+  .inl td{padding:5px 6px;border-bottom:1px solid #ddd}
+  .inl .r{text-align:right}
+  .inl .c{text-align:center}
+  .inl td.bx{border:1px solid #888}
+  .inl tfoot td{font-weight:700;border-top:2px solid #333;border-bottom:0}
+  .inl tfoot td.bx{border:1px solid #888}
+  .inl-sig{display:flex;gap:40px;margin-top:22px;font-size:12px}
+  .inl-sig span{flex:1;padding-top:26px;border-bottom:1px solid #333}
   .shell{display:block}
   main{padding:0}
   .print-only{display:block}
@@ -958,9 +978,10 @@ details.xopen[open]>summary{border-bottom:1px solid var(--line)}
 .stp.sm input{width:42px;min-height:28px}
 @media (pointer:coarse){.stp-b{width:38px;min-height:38px}.stp input{min-height:38px}.stp.sm .stp-b{width:34px;min-height:34px}.stp.sm input{min-height:34px}}
 
-/* 2 in */
+/* 2 in: per shipment what was ordered, what the papers say, and the count */
 .in-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;justify-content:space-between;margin-bottom:12px}
-.in-top p{margin:0;max-width:70ch}
+.in-top p{margin:0;max-width:72ch}
+.in-a{display:flex;flex-wrap:wrap;gap:8px}
 .ships{display:grid;gap:10px}
 .ship{border:1px solid var(--line-2);border-radius:6px;background:var(--sheet);overflow:hidden}
 .ship.is-in{border-color:var(--leaf);background:linear-gradient(180deg,var(--leaf-bg) 0,var(--sheet) 72px)}
@@ -968,33 +989,53 @@ details.xopen[open]>summary{border-bottom:1px solid var(--line)}
 .ship-t{display:grid;min-width:0}
 .ship-t b{font-size:15px}
 .ship-t span{font-size:12.5px;color:var(--ink-3)}
+.ship-t .lnk{font-size:12.5px}
 .ship-s{display:grid;justify-items:end;gap:2px;text-align:right}
 .ship-s small{font-size:12.5px;color:var(--ink-2)}
+.ship-s small b{color:var(--ink)}
+.ship-n:empty{display:none}
+.dlt{display:inline-block;margin-left:4px;padding:0 5px;border-radius:4px;background:var(--wait-bg);color:var(--wait);font-size:11.5px;font-weight:700;line-height:18px;font-variant-numeric:tabular-nums}
 .ship .tbwrap{border-top:1px solid var(--line)}
+table.cnt{table-layout:fixed;width:100%}
+table.cnt .cw-b{width:84px}
+table.cnt .cw-e{width:104px}
+table.cnt .cw-g{width:150px}
+table.cnt .cw-u{width:128px}
 table.cnt td,table.cnt th{vertical-align:middle}
-table.cnt td:first-child{min-width:150px}
-table.cnt td:first-child small{display:block;font-size:11.5px;color:var(--ink-3)}
+.panel .tbwrap table.tb.cnt td{padding-top:6px;padding-bottom:6px}
+table.cnt td.cn-p{overflow:hidden}
+table.cnt td.cn-p b{margin-right:6px}
+table.cnt td.cn-p small{font-size:11.5px;color:var(--ink-3);white-space:nowrap}
+table.cnt td.cn-b{color:var(--ink-2)}
+table.cnt td.cn-p .cn-be{display:none}
 table.cnt th.c,table.cnt td.c{text-align:center}
-table.cnt tr.is-ch td:first-child b{color:var(--t-wait)}
+table.cnt tr.is-ch td.cn-p b{color:var(--t-wait)}
 table.cnt tr.is-ch{background:var(--o-bg)}
 .ship-f{margin:0;padding:8px 14px 10px}
+@media (max-width:760px){
+  table.cnt .cw-g{width:132px}
+  table.cnt .cw-u{width:112px}
+  table.cnt .cw-b{width:70px}
+  table.cnt .cw-e{width:88px}
+}
+/* a phone: every line a small card: the plant; ordered and the papers; then counted and broken */
 @media (max-width:640px){
   .ship-h{grid-template-columns:40px minmax(0,1fr)}
   .ship-s{grid-column:2;justify-items:start;text-align:left}
   .ship-h>.btn{grid-column:2;justify-self:start}
-  table.cnt thead{display:none}
+  table.cnt{table-layout:auto}
+  table.cnt colgroup,table.cnt thead,table.cnt td.cn-b,table.cnt td.cn-e{display:none}
   table.cnt,table.cnt tbody,table.cnt tr,table.cnt td{display:block}
-  table.cnt tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}
+  table.cnt tr{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"p p" "g u";gap:6px 10px;align-items:center;padding:9px 14px;border-top:1px solid var(--line)}
   table.cnt tr:first-child{border-top:0}
   .panel .tbwrap table.tb.cnt td,.panel .tbwrap table.tb.cnt td:first-child,.panel .tbwrap table.tb.cnt td:last-child{padding:0;border:0}
-  table.cnt td:first-child{grid-column:1/-1;min-width:0}
-  table.cnt td.r{grid-column:1;grid-row:2;text-align:left;font-size:13px;color:var(--ink-3)}
-  table.cnt td.r::before{content:"Papieren "}
+  table.cnt td.cn-p{grid-area:p;min-width:0;overflow:visible}
+  table.cnt td.cn-p .cn-be{display:block;margin-top:2px;font-size:12.5px;color:var(--ink-2)}
+  table.cnt td.cn-p .cn-be b{margin:0;color:var(--ink)}
   table.cnt td.c{text-align:left}
-  table.cnt td.c:nth-child(3){grid-column:1;grid-row:3}
-  table.cnt td.c:nth-child(4){grid-column:2;grid-row:3}
-  table.cnt td.c:nth-child(3)::before{content:"Geteld";display:block;font-size:11.5px;color:var(--ink-3);margin-bottom:2px}
-  table.cnt td.c:nth-child(4)::before{content:"Kapot";display:block;font-size:11.5px;color:var(--ink-3);margin-bottom:2px}
+  table.cnt td.cn-g{grid-area:g;align-self:start}
+  table.cnt td.cn-u{grid-area:u;align-self:start}
+  table.cnt td.cn-g::before,table.cnt td.cn-u::before{content:attr(data-l);display:block;font-size:11.5px;color:var(--ink-3);margin-bottom:2px}
 }
 
 /* 3 the hand-out: one compact row per customer, his lines as small blocks that drag */
@@ -1059,17 +1100,31 @@ table.cnt tr.is-ch{background:var(--o-bg)}
 .cl.is-open{background:var(--sheet);border-color:var(--forest);box-shadow:0 0 0 1px var(--forest);cursor:default}
 .cl.is-open .cl-b{cursor:pointer}
 .cl.is-open .cl-n{display:none}
-.cl.is-open .cl-e{display:inline-flex;align-items:center;gap:2px;margin:2px -4px 2px 10px}
+.cl.is-open{flex-wrap:wrap;row-gap:2px}
+.cl.is-open .cl-e{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:3px -3px 3px 10px}
 .cl .stp.sm .stp-b{width:26px;min-height:26px}
 .cl .stp.sm input{width:40px;min-height:26px}
-.cl .ic.mv{display:grid;place-items:center;width:28px;height:26px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--ink-3);cursor:pointer}
-.cl .ic.mv:hover{background:var(--paper-2);color:var(--forest)}
-.cl .ic.mv svg{width:15px;height:15px}
+.cl-v{font-size:11.5px;color:var(--ink-3);white-space:nowrap}
+select.cl-to{width:auto;height:26px;min-height:0;max-width:104px;padding:0 4px;border:1px solid var(--line-2);border-radius:5px;background:var(--sheet);font:inherit;font-size:12.5px;color:var(--ink);cursor:pointer}
+.cl-to:hover{border-color:var(--ink-3)}
+.cl-to:focus-visible{outline:2px solid var(--leaf);outline-offset:1px}
 .cl.is-jan{box-shadow:inset 3px 0 0 var(--brass)}
 .cl.is-jan.is-open{box-shadow:inset 3px 0 0 var(--brass),0 0 0 1px var(--forest)}
 .cl.is-locked{padding-left:8px;background:var(--sheet);cursor:default}
 .cl.is-locked:hover{border-color:var(--line-2)}
 .cl.is-dragging{opacity:.35}
+/* "Aanpassen": every line open, as a tidy list: the plant, then − and +, what he asked, and "Naar…" in columns */
+.vt.is-edit .vk-l{display:grid;grid-template-columns:minmax(0,600px);gap:4px}
+.vt.is-edit .cl{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;width:100%;padding-right:0;background:var(--sheet);border-color:var(--line-2);box-shadow:none;cursor:grab}
+.vt.is-edit .cl.is-jan{box-shadow:inset 3px 0 0 var(--brass)}
+.vt.is-edit .cl .cl-b{cursor:grab}
+.vt.is-edit .cl.is-open .cl-e{display:grid;grid-template-columns:auto 84px 124px;align-items:center;gap:6px;margin:3px 4px 3px 10px}
+.vt.is-edit select.cl-to{width:100%;max-width:none}
+.vt.is-edit .cl-m{justify-self:start}
+@container (max-width:620px){
+  .vt.is-edit .cl{grid-template-columns:26px minmax(0,1fr)}
+  .vt.is-edit .cl.is-open .cl-e{grid-column:1/-1;grid-template-columns:auto auto minmax(0,1fr);margin:0 6px 6px 8px}
+}
 /* what a customer asked for and does not get */
 .cl-m{display:inline-flex;align-items:baseline;gap:4px;min-height:30px;padding:5px 9px;border:1px dashed var(--wait);border-radius:6px;background:var(--wait-bg);color:var(--wait);font-size:12.5px;list-style:none}
 @media (pointer:coarse){
@@ -1078,7 +1133,7 @@ table.cnt tr.is-ch{background:var(--o-bg)}
   .cl .grip svg{width:15px;height:15px}
   .cl .stp.sm .stp-b{width:34px;min-height:34px}
   .cl .stp.sm input{min-height:34px}
-  .cl .ic.mv{width:34px;height:34px}
+  select.cl-to{height:34px;max-width:132px}
   .cl-m{min-height:36px}
 }
 @media (pointer:coarse){.cl-grp>.cl-g{margin-top:8px}}

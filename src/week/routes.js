@@ -266,6 +266,7 @@ week.get('/maandag', wrap(async (req, res) => {
     geteld: d.counted, geteld_op: d.wk.geteld_op, geteld_door: d.wk.geteld_door, nagekeken: !!d.wk.nagekeken_op, nagekeken_op: d.wk.nagekeken_op, akkoord: slipsDone,
     regios: await rows('SELECT code, naam, land, nummer FROM regios ORDER BY nummer NULLS LAST, code'),
     gevraagd: Object.fromEntries([...groupBy(d.orders, o => o.klant_id)].map(([k, os]) => [k, sum(os, o => o.dozen)])),
+    vraag: Object.fromEntries(asked),     // "klant:product" → dozen he asked for this week
     eruit: outIds.map(({ k, os }) => ({ klant_id: k, klant: d.K.get(k)?.naam || '?', plaats: d.K.get(k)?.plaats || '', gevraagd: sum(os, o => o.dozen) })),
     partijen: d.partijen.map(p => ({ id: p.id, nummer: p.nummer, regio: p.regio, leverancier: p.leverancier, plaats: p.lev_plaats, binnen_op: p.binnen_op, stage: p.stage, docsIn: passed(p.verzonden_op),
       regels: p.regels.map(r => ({ id: r.id, product_id: r.product_id, product: r.product, maat: r.maat, soort: r.soort, per_doos: r.per_doos, besteld: r.besteld, bevestigd: r.bevestigd, verzonden: r.verzonden, geteld: r.geteld, uitval: r.uitval,

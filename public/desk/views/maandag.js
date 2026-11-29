@@ -1,6 +1,7 @@
 // Maandag: the boxes come in and go out, in five steps.
-// 1 the dollar rate of the week. 2 in: per shipment what really came in. The desk filled in what the papers say; Jan
-// changes a number with − and + and ticks the shipment off (on the Overzicht it turns green). 3 the hand-out, checked
+// 1 the dollar rate of the week. 2 in: per shipment what Jan ordered, what the papers say, and what really came in. The
+// desk filled in what the papers say; Jan changes a number with − and + and ticks the shipment off (on the Overzicht it
+// turns green); a sheet of what should come in prints for counting in the hall. 3 the hand-out, checked
 // and changed in one place: one compact row per customer; drag a line to the customer it belongs to, or to the loods;
 // a click on a line for − and +; what is free in the loods folds out below and drags to a customer just the same. 4 the packing
 // slips and invoices (in euro, with the plant passports) as drafts in Outlook. 5 Exact: every entry as Exact holds it.
@@ -65,28 +66,35 @@ function arrivals(d) {
   const ps = d.partijen.filter(p => p.regels.length);
   if (!ps.length) return '<p class="empty">Er zijn deze week geen zendingen.</p>';
   const notIn = ps.filter(p => !p.binnen_op);
-  return `<div class="in-top"><p class="small muted">De desk vulde in wat de papieren zeggen. Pas met − en + aan wat er echt binnen is en vink de zending af. Kapot telt mee bij geteld, maar gaat naar niemand.</p>
-      ${notIn.length > 1 ? `<button type="button" class="btn btn-sm btn-line" data-act="alles-binnen">${icon('check')}Alle ${notIn.length} zendingen binnen</button>` : ''}</div>
+  return `<div class="in-top"><p class="small muted">Per regel wat je bestelde en wat de papieren zeggen. De desk vulde de papieren in bij geteld: pas met − en + aan wat er echt binnen is en vink de zending af. Kapot telt mee bij geteld, maar gaat naar niemand.</p>
+      <span class="in-a"><button type="button" class="btn btn-sm btn-line" data-act="print" data-what="binnen">${icon('file')}Lijst printen voor het tellen</button>
+      ${notIn.length > 1 ? `<button type="button" class="btn btn-sm btn-line" data-act="alles-binnen">${icon('check')}Alle ${notIn.length} zendingen binnen</button>` : ''}</span></div>
     <div class="ships">${ps.map(p => ship(d, p)).join('')}</div>`;
 }
 function shipFacts(p) {
   const rows = p.regels.map(r => ({ r, exp: expOf(r), ...cntOf(r) }));
   return { rows, total: sum(rows, x => x.g), diff: rows.filter(x => x.g !== x.exp || x.u).length, pending: rows.filter(x => draft.has(x.r.id)).length };
 }
-const shipLine = f => `<b>${fNum(f.total)}</b> dozen${f.diff ? ` · <span class="t-wait">${f.diff} ${f.diff === 1 ? 'regel' : 'regels'} anders dan de papieren</span>` : ''}`;
+const shipLine = (f, inn) => (f.diff || inn ? `geteld <b>${fNum(f.total)}</b>${f.diff ? ` · <span class="t-wait">${f.diff} ${f.diff === 1 ? 'regel' : 'regels'} anders dan de papieren</span>` : ''}` : '');
 const pendingText = f => (f.pending ? `${f.pending} ${f.pending === 1 ? 'regel' : 'regels'} aangepast. Vink de zending af om het op te slaan.` : '');
+// what the papers say against what Jan ordered: −1 means one box less than ordered
+const delta = (exp, ordered) => (exp === ordered ? '' : `<span class="dlt t-wait" title="${h(`${Math.abs(exp - ordered)} ${exp < ordered ? 'minder' : 'meer'} dan besteld`)}">${exp < ordered ? '−' : '+'}${fNum(Math.abs(exp - ordered))}</span>`);
 function ship(d, p) {
   const inn = !!p.binnen_op, show = !inn || shipOpen.has(p.id), f = shipFacts(p);
+  const word = p.docsIn ? 'Papieren' : 'Bevestigd', ordered = sum(p.regels, r => r.besteld), exp = sum(p.regels, expOf);
   return `<section class="ship${inn ? ' is-in' : ''}" id="arr${p.id}">
     <header class="ship-h">
       <button type="button" class="tick" data-act="binnen" data-p="${p.id}" aria-pressed="${inn}" aria-label="${h(`${p.leverancier} ${inn ? 'is binnen; klik om terug te zetten' : 'binnen melden'}`)}">${icon('check')}</button>
-      <div class="ship-t"><b>${h(short(p.leverancier))}</b><span>${h(p.nummer)} · ${h(regioName(d, p.regio))}</span></div>
-      <div class="ship-s">${inn ? `<span class="st t-ok"><i aria-hidden="true"></i>Binnen ${h(dayTime(p.binnen_op))}</span>` : `<span class="small muted">${p.docsIn ? 'volgens het verzendbewijs' : 'volgens de bevestiging'}</span>`}<small class="ship-n">${shipLine(f)}</small></div>
+      <div class="ship-t"><b>${h(short(p.leverancier))}</b><span>${h(p.nummer)} · ${h(regioName(d, p.regio))} · <a class="lnk" href="#/inkoop?maandag=${d.maandag}&p=${p.id}">Bestelling en papieren</a></span></div>
+      <div class="ship-s">${inn ? `<span class="st t-ok"><i aria-hidden="true"></i>Binnen ${h(dayTime(p.binnen_op))}</span>` : ''}
+        <small>besteld <b>${fNum(ordered)}</b> · ${word.toLowerCase()} <b>${fNum(exp)}</b> ${delta(exp, ordered)}</small><small class="ship-n">${shipLine(f, inn)}</small></div>
       ${inn ? `<button type="button" class="btn btn-sm btn-ghost" data-act="ship-open" data-p="${p.id}" aria-expanded="${show}">${show ? 'Klaar' : `${icon('edit')}Aanpassen`}</button>` : ''}
     </header>
-    ${show ? `<div class="tbwrap"><table class="tb cnt"><thead><tr><th>Plant</th><th class="r">Papieren</th><th class="c">Geteld</th><th class="c">Kapot</th></tr></thead><tbody>
-      ${f.rows.map(({ r, exp, g, u }) => `<tr class="${g !== exp || u ? 'is-ch' : ''}" data-row="${r.id}"><td><b>${h(r.product)} ${h(r.maat)}</b><small>${fNum(r.per_doos)} per doos</small></td><td class="r num">${fNum(exp)}</td>
-        <td class="c">${stepper('g', r, g, `Geteld ${r.product} ${r.maat}`)}</td><td class="c">${stepper('u', r, u, `Kapot ${r.product} ${r.maat}`)}</td></tr>`).join('')}
+    ${show ? `<div class="tbwrap"><table class="tb cnt"><colgroup><col><col class="cw-b"><col class="cw-e"><col class="cw-g"><col class="cw-u"></colgroup>
+      <thead><tr><th>Plant</th><th class="r">Besteld</th><th class="r">${word}</th><th class="c">Geteld</th><th class="c">Kapot</th></tr></thead><tbody>
+      ${f.rows.map(({ r, exp: e, g, u }) => `<tr class="${g !== e || u ? 'is-ch' : ''}" data-row="${r.id}"><td class="cn-p"><b>${h(r.product)} ${h(r.maat)}</b><small>${fNum(r.per_doos)} per doos</small><small class="cn-be">besteld <b>${fNum(r.besteld)}</b> · ${word.toLowerCase()} <b>${fNum(e)}</b> ${delta(e, r.besteld)}</small></td>
+        <td class="r num cn-b" data-l="Besteld">${fNum(r.besteld)}</td><td class="r num cn-e" data-l="${word}">${fNum(e)} ${delta(e, r.besteld)}</td>
+        <td class="c cn-g" data-l="Geteld">${stepper('g', r, g, `Geteld ${r.product} ${r.maat}`)}</td><td class="c cn-u" data-l="Kapot">${stepper('u', r, u, `Kapot ${r.product} ${r.maat}`)}</td></tr>`).join('')}
       </tbody></table></div>
       ${inn ? '<p class="small faint ship-f">Een ander getal slaat de desk meteen op; de verdeling rekent ermee.</p>' : `<p class="small ship-f t-wait"${f.pending ? '' : ' hidden'}>${pendingText(f)}</p>`}` : ''}
   </section>`;
@@ -106,7 +114,7 @@ function paintShip(p) {
   if (!sec) return;
   const f = shipFacts(p);
   const n = sec.querySelector('.ship-n');
-  if (n) n.innerHTML = shipLine(f);
+  if (n) n.innerHTML = shipLine(f, !!p.binnen_op);
   const note = sec.querySelector('.ship-f.t-wait');
   if (note) { note.textContent = pendingText(f); note.hidden = !f.pending; }
   for (const x of f.rows) {
@@ -137,6 +145,7 @@ const draftsOf = p => p.regels.filter(r => draft.has(r.id)).map(r => ({ id: r.id
 // Every customer on one row with what he gets, from every batch together, each line a small block. A block drags to
 // another customer or to the loods; a click on it shows − and + and the arrow. What is free folds out below.
 let openChip = null, dragEnd = 0;     // the line Jan opened for − and + ("regel:klant"); when the last drag ended
+let editAll = false;                  // "Aanpassen": every line open at once, with − and + and "Naar…"
 const rowOpen = new Set();            // on a phone every customer is one short row; these Jan opened to see his lines
 function board(d) {
   const ls = lines(d);
@@ -160,14 +169,25 @@ function board(d) {
     for (const v of r.verdeling) if (v.dozen > 0 && !out.has(v.klant_id)) of(v.klant_id, v.klant).items.push({ r, v });
   }
   for (const t of d.tekort || []) if (!out.has(t.klant_id) && (ks.has(t.klant_id) || !locked.has(t.klant_id))) of(t.klant_id, t.klant).mist.push(t);
+  // where a line can go in one step: the loods, a customer of this week, any other customer (never one whose slip is approved)
+  const thisWeek = new Set([...ks.keys(), ...Object.keys(d.gevraagd || {}).map(Number)]);
+  const targets = (d.alleKlanten || []).filter(k => !locked.has(k.id));
+  const opt = k => `<option value="${k.id}">${h(k.naam)}${k.plaats ? ` · ${h(k.plaats)}` : ''}</option>`;
+  const toSel = (r, k, n, what) => {
+    const wk = targets.filter(x => x.id !== k.klant_id && thisWeek.has(x.id)), rest = targets.filter(x => x.id !== k.klant_id && !thisWeek.has(x.id));
+    return `<select class="cl-to" data-naar data-r="${r.id}" data-k="${k.klant_id}" data-n="${n}" data-what="${h(what)}" aria-label="${h(`${what} van ${k.klant} naar een andere klant of de loods`)}">
+      <option value="">Naar…</option><option value="loods">De loods (vrij houden)</option>${wk.length ? `<optgroup label="Klanten van deze week">${wk.map(opt).join('')}</optgroup>` : ''}${rest.length ? `<optgroup label="Andere klanten">${rest.map(opt).join('')}</optgroup>` : ''}${n > 1 ? '<option value="deel">Een deel verplaatsen…</option>' : ''}</select>`;
+  };
   const chip = (r, v, k, lock) => {
-    const what = `${r.product} ${r.maat}`, open = !lock && openChip === `${r.id}:${k.klant_id}`, label = `${k.klant}, ${what}`;
+    const what = `${r.product} ${r.maat}`, open = !lock && (editAll || openChip === `${r.id}:${k.klant_id}`), label = `${k.klant}, ${what}`;
     const where = `${bName(r.nummer)} · ${short(r.leverancier)}${v.door === 'jan' ? ' · door jou aangepast' : ''}`;
     const name = `<b class="cl-n">${fNum(v.dozen)}</b><span class="cl-p">${h(r.product)} <span class="nw">${h(r.maat)}</span></span>`;
     if (lock) return `<li class="cl is-locked" title="${h(where)}"><span class="cl-b">${name}</span></li>`;
+    // what he asked for of this plant (over every batch together)
+    const ask = Number(d.vraag?.[`${k.klant_id}:${r.product_id}`] || 0), split = k.items.filter(i => i.r.product_id === r.product_id).length > 1;
     return `<li class="cl${v.door === 'jan' ? ' is-jan' : ''}${open ? ' is-open' : ''}" data-chip data-r="${r.id}" data-k="${k.klant_id}" data-n="${v.dozen}" data-what="${h(what)}">
-      <span class="grip" aria-hidden="true">${icon('grip')}</span><button type="button" class="cl-b" data-act="chip" aria-expanded="${open}" title="${h(where)}">${name}</button>
-      <span class="cl-e"><span class="stp sm"><button type="button" class="stp-b" data-act="sh" data-r="${r.id}" data-k="${k.klant_id}" data-d="-1" aria-label="${h(label)}: één doos minder">${icon('minus')}</button><input type="number" inputmode="numeric" min="0" max="9999" value="${v.dozen}" data-share data-r="${r.id}" data-k="${k.klant_id}" aria-label="${h(label)}: dozen"><button type="button" class="stp-b" data-act="sh" data-r="${r.id}" data-k="${k.klant_id}" data-d="1" aria-label="${h(label)}: één doos meer uit de loods"${r.rest <= 0 ? ' disabled' : ''} title="${r.rest > 0 ? 'Eén doos meer, uit de loods' : 'Niets meer vrij van deze regel'}">${icon('plus')}</button></span><button type="button" class="ic mv" data-act="mv" data-r="${r.id}" data-k="${k.klant_id}" data-n="${v.dozen}" data-what="${h(what)}" title="Verplaats naar…" aria-label="${h(`${what} verplaatsen`)}">${icon('move')}</button></span>
+      <span class="grip" aria-hidden="true">${icon('grip')}</span><button type="button" class="cl-b" data-act="chip" aria-expanded="${open}" title="${h(`${where} · klik om het aantal of de klant te wijzigen`)}">${name}</button>
+      <span class="cl-e"><span class="stp sm"><button type="button" class="stp-b" data-act="sh" data-r="${r.id}" data-k="${k.klant_id}" data-d="-1" aria-label="${h(label)}: één doos minder">${icon('minus')}</button><input type="number" inputmode="numeric" min="0" max="9999" value="${v.dozen}" data-share data-r="${r.id}" data-k="${k.klant_id}" aria-label="${h(label)}: dozen"><button type="button" class="stp-b" data-act="sh" data-r="${r.id}" data-k="${k.klant_id}" data-d="1" aria-label="${h(label)}: één doos meer uit de loods"${r.rest <= 0 ? ' disabled' : ''} title="${r.rest > 0 ? 'Eén doos meer, uit de loods' : 'Niets meer vrij van deze regel'}">${icon('plus')}</button></span><small class="cl-v">${ask ? `vroeg ${fNum(ask)}${split ? ' samen' : ''}` : 'niet besteld'}</small>${toSel(r, k, v.dozen, what)}</span>
     </li>`;
   };
   const row = k => {
@@ -182,7 +202,7 @@ function board(d) {
     const blocks = [...groups.values()].sort((a, b) => a.nr.localeCompare(b.nr)).map(g => (multi ? `<div class="cl-grp"><span class="cl-g" title="${h(bName(g.nr))}">${h(g.regio)}</span><ul class="vk-l">${g.li.join('')}</ul></div>` : `<ul class="vk-l">${g.li.join('')}</ul>`)).join('');
     // folded on a phone: what he gets in one or two lines of text
     const gist = [...k.items.map(i => `<span class="nw"><b>${fNum(i.v.dozen)}</b> ${h(`${i.r.product} ${i.r.maat}`)}</span>`), ...k.mist.map(t => `<span class="nw t-wait">mist <b>${fNum(t.gevraagd - t.krijgt)}</b> ${h(t.product)}</span>`)].join(' · ');
-    const fold = !rowOpen.has(k.klant_id);
+    const fold = !editAll && !rowOpen.has(k.klant_id);
     const sub = [plaats.get(k.klant_id) ? h(plaats.get(k.klant_id)) : '', lock ? '<span class="t-ok">pakbon akkoord</span>' : jan ? '<span class="vr-j">aangepast</span>' : ''].filter(Boolean).join(' · ');
     const acts = lock ? '' : `${jan ? `<button type="button" data-act="reset" data-k="${k.klant_id}">Terug naar het voorstel</button>` : ''}${k.items.length ? `<button type="button" class="danger" data-act="eruit" data-k="${k.klant_id}" data-n="${h(k.klant)}">Eruit deze week</button>` : ''}`;
     const menu = lock ? `<a class="vr-lk" href="#/pakbon/${k.klant_id}?maandag=${d.maandag}" title="De pakbon is akkoord. Heropen hem om te wijzigen." aria-label="${h(`Pakbon van ${k.klant}: heropen om te wijzigen`)}">${icon('file')}</a>`
@@ -209,10 +229,10 @@ function board(d) {
       ${free ? `<ul class="ld-l">${over.map(freeLine).join('')}</ul>` : '<p class="small muted ld-e">Niets vrij: elke doos heeft een klant.</p>'}
     </details>`;
   return `<div class="nz ${head[0]}">${icon(head[1])}<div><p><b>${h(head[2])}</b></p>${allIn ? '' : '<p class="nz-sub">Nog niet alles is binnen: dit is volgens de papieren, tot alle zendingen zijn afgevinkt.</p>'}</div></div>
-    <div class="vd-bar"><p class="small muted"><span class="vd-g">${icon('grip')}</span><span class="vd-h1">Sleep een regel naar de klant waar hij heen moet, of naar de loods. Klik erop voor − en +.</span><span class="vd-h2">Tik op een klant voor zijn regels. Sleep een regel aan ${icon('grip')} naar een andere klant of naar de loods; tik erop voor − en +.</span></p>
-      <span class="vd-a"><button type="button" class="btn btn-sm btn-line" data-act="print">${icon('file')}Lijst printen voor de hal</button>${anyJan ? '<button type="button" class="btn btn-sm btn-ghost" data-act="reset-all">Alles terug naar het voorstel</button>' : ''}</span></div>
+    <div class="vd-bar"><p class="small muted"><span class="vd-g">${icon('grip')}</span><span class="vd-h1">${editAll ? 'Bij elke regel: − en + voor het aantal, en "Naar…" voor een andere klant of de loods. Slepen kan ook.' : 'Klopt er iets niet? Sleep een regel naar de goede klant of naar de loods, of klik erop om het aantal of de klant te wijzigen. Met Aanpassen staat dat bij alle regels open.'}</span><span class="vd-h2">${editAll ? 'Bij elke regel: − en + voor het aantal, en "Naar…" voor een andere klant of de loods.' : `Tik op een klant voor zijn regels, en op een regel om het aantal of de klant te wijzigen. Slepen kan aan ${icon('grip')}.`}</span></p>
+      <span class="vd-a"><button type="button" class="btn btn-sm ${editAll ? 'btn-leaf' : 'btn-line'}" data-act="edit-all" aria-pressed="${editAll}">${icon(editAll ? 'check' : 'edit')}${editAll ? 'Klaar met aanpassen' : 'Aanpassen'}</button><button type="button" class="btn btn-sm btn-line" data-act="print">${icon('file')}Lijst printen voor de hal</button>${anyJan ? '<button type="button" class="btn btn-sm btn-ghost" data-act="reset-all">Alles terug naar het voorstel</button>' : ''}</span></div>
     ${multi ? `<p class="vd-leg">${nrs.map(nr => { const r = ls.find(x => x.nummer === nr); return `<span><i class="cl-g">${h(r.regio)}</i>${h(bName(nr))} · ${fNum(sum(ls.filter(x => x.nummer === nr), x => x.avail))} dozen</span>`; }).join('')}</p>` : ''}
-    <div class="vt">${rows.map(row).join('')}
+    <div class="vt${editAll ? ' is-edit' : ''}">${rows.map(row).join('')}
       <div class="vr vr-new" data-drop="ander" role="note">${icon('plus')}<span><b>Andere klant</b> <small>sleep een regel hierheen voor een klant die hier niet staat</small></span></div></div>
     ${loods}
     ${d.eruit.length ? `<div class="outk"><h3 class="h3s">Eruit deze week</h3>${d.eruit.map(x => `<div class="outk-i"><span><b>${h(x.klant)}</b> <small>vroeg ${fNum(x.gevraagd)} dozen</small></span>
@@ -239,6 +259,23 @@ function hallList(d) {
   return `<section class="print-only hall"><h1>Verdeellijst week ${d.week} · ${h(dLong(d.maandag))}</h1>
     ${batches(d).map(b => `<h2>${h(b.nummer)} · ${h(regioName(d, b.regio))}</h2>${b.klanten.map(k => `<div class="hall-k"><h3>${h(k.klant)} <small>${fNum(sum(k.items, i => i.dozen))} dozen</small></h3>
       <table>${k.items.map(i => `<tr><td>${fNum(i.dozen)}</td><td>${h(i.product)} ${h(i.maat)}</td><td class="ht"></td></tr>`).join('')}</table></div>`).join('')}`).join('')}</section>`;
+}
+
+// what should come in, printed for counting in the hall: per shipment what was ordered and what the papers say, with
+// empty boxes for what is really there and what is broken
+function inList(d) {
+  const ps = d.partijen.filter(p => p.regels.length);
+  if (!ps.length) return '';
+  const all = ps.flatMap(p => p.regels);
+  const row = r => `<tr><td>${h(r.product)} ${h(r.maat)}</td><td class="r">${fNum(r.per_doos)}</td><td class="r">${fNum(r.besteld)}</td>
+    <td class="r"><b>${fNum(expOf(r))}</b>${expOf(r) !== r.besteld ? ` <small>(${expOf(r) < r.besteld ? '−' : '+'}${fNum(Math.abs(expOf(r) - r.besteld))})</small>` : ''}</td><td class="bx"></td><td class="bx"></td><td class="nt"></td></tr>`;
+  return `<section class="print-only inl"><h1>Wat er binnen moet zijn · week ${d.week}</h1>
+    <p class="inl-s">${h(dLong(d.maandag))} · ${fNum(ps.length)} ${ps.length === 1 ? 'zending' : 'zendingen'} · besteld ${fNum(sum(all, r => r.besteld))} dozen, volgens de papieren ${fNum(sum(all, expOf))}. Tel per regel en schrijf op wat er echt is, en wat kapot is.</p>
+    ${ps.map(p => `<div class="inl-p"><h2>${h(p.leverancier)} <small>${h(p.nummer)} · ${h(regioName(d, p.regio))} · ${p.docsIn ? 'volgens het verzendbewijs' : 'volgens de bevestiging'}</small></h2>
+      <table><thead><tr><th>Plant</th><th class="r">Per doos</th><th class="r">Besteld</th><th class="r">${p.docsIn ? 'Papieren' : 'Bevestigd'}</th><th class="c">Geteld</th><th class="c">Kapot</th><th>Opmerking</th></tr></thead>
+      <tbody>${p.regels.map(row).join('')}</tbody>
+      <tfoot><tr><td>Totaal</td><td></td><td class="r">${fNum(sum(p.regels, r => r.besteld))}</td><td class="r"><b>${fNum(sum(p.regels, expOf))}</b></td><td class="bx"></td><td class="bx"></td><td></td></tr></tfoot></table></div>`).join('')}
+    <p class="inl-sig"><span>Geteld door</span><span>Datum en tijd</span></p></section>`;
 }
 
 // ---------------------------------------------------------------- 4 packing slip and invoice, drafts in Outlook
@@ -364,7 +401,7 @@ export async function render(params, query) {
         ${isOpen ? `<div class="body">${body[k]()}</div>` : ''}
       </section>`;
     }).join('')}</div>
-    ${hallList(d)}
+    ${hallList(d)}${inList(d)}
   </div>`;
 }
 
@@ -440,6 +477,7 @@ function bindDnd() {
 }
 function closeChips() {
   openChip = null;
+  if (editAll) return;     // with "Aanpassen" on, every line stays open
   document.querySelectorAll('.cl.is-open').forEach(x => { x.classList.remove('is-open'); x.querySelector('.cl-b')?.setAttribute('aria-expanded', 'false'); });
 }
 const justDragged = () => performance.now() - dragEnd < 400;
@@ -535,6 +573,16 @@ export function mount(ctx) {
 export async function onChange(e, ctx) {
   const el = e.target;
   if (el.dataset.cnt) { changeCount(Number(el.dataset.r), el.dataset.cnt, el.value); return; }
+  // "Naar…" on a line: all its boxes to that customer, or to the loods; a part through the move dialog
+  if (el.dataset.naar != null) {
+    const r = Number(el.dataset.r), van = Number(el.dataset.k), n = Number(el.dataset.n), what = el.dataset.what, v = el.value;
+    el.value = '';
+    if (!v) return;
+    if (v === 'deel') { moveDialog({ r, van, n, what }); return; }
+    const naar = v === 'loods' ? null : Number(v);
+    try { await moved(await move({ regel_id: r, van, naar }), { r, van, naar, what }); } catch (x) { toast(x.message); ctx.refresh(); }
+    return;
+  }
   if (el.dataset.share == null) return;
   const n = Math.max(0, Math.round(Number(el.value) || 0));
   await api('/week/verdeling/aantal', { method: 'PUT', body: { regel_id: Number(el.dataset.r), klant_id: Number(el.dataset.k), dozen: n } }).then(() => toast('Aangepast.')).catch(x => toast(x.message));
@@ -543,7 +591,12 @@ export async function onChange(e, ctx) {
 }
 
 export const actions = {
-  print: () => { window.print(); },
+  // two sheets print from here: the hand-out for the hall (default) and what should come in, for counting
+  print: el => {
+    document.body.dataset.print = el.dataset.what || 'hal';
+    window.addEventListener('afterprint', () => { delete document.body.dataset.print; }, { once: true });
+    window.print();
+  },
   step: async (el, ctx) => {
     const k = el.dataset.k, sec = document.getElementById(`mon-${k}`), fromHead = el.classList.contains('mstep-h');
     const close = fromHead && sec && sec.classList.contains('is-open');
@@ -599,11 +652,13 @@ export const actions = {
   },
   // a click on a line of the hand-out opens it: − and +, and the arrow; a second click folds it back
   chip: el => {
-    if (justDragged()) return;
+    if (justDragged() || editAll) return;
     const li = el.closest('.cl'), was = li.classList.contains('is-open');
     closeChips();
     if (!was) { li.classList.add('is-open'); el.setAttribute('aria-expanded', 'true'); openChip = `${li.dataset.r}:${li.dataset.k}`; }
   },
+  // "Aanpassen": every line open with − and + and "Naar…", or all folded back
+  'edit-all': (el, ctx) => { editAll = !editAll; openChip = null; opened.add('verdelen'); return ctx.refresh(); },
   // − and + on a line of the hand-out: the box goes to the loods, or comes from it
   sh: async (el, ctx) => {
     const r = lines(last).find(x => x.id === Number(el.dataset.r)), k = Number(el.dataset.k), dir = el.dataset.d;
