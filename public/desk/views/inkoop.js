@@ -2,22 +2,21 @@
 // destination yet.
 // Leverancier → loods: one lane per order. The supplier, the route to Nootdorp with every stop and its time on the line,
 //   the loods, and the customers it fans out to. A click opens the whole order: the shipping papers next to what the desk
-//   read, the sizes and numbers, the purchase order for Exact and to whom it goes.
+//   read, the sizes and numbers, whether the purchase order is in Exact (it goes in at Maandag step 5) and to whom it goes.
 // Loods → klant: the other way round, arranged per batch: every region has its own batch number each week (264901
 //   Costa Rica, 264902 Guatemala). Under each batch one lane per customer: which suppliers of that batch bring what, the
-//   steps on Monday (counted, packing slip, mail, Exact) on the line, and the customer. A click opens the packing slip that
-//   is also the invoice, with the plant passport, exactly as on the Pakbonnen tab, and where every box came from.
+//   steps on Monday (counted, packing slip, mail, Exact) on the line, and the customer. A click opens where every box came
+//   from, what he asked more than comes, and how his packing slip stands; the slip itself is one click further, on its own
+//   page. Notices about the route are made and solved at Vervoer.
 import { api, h, icon, fNum } from '../core.js';
 import { weekNav, dayTime, tTime, delta, fUsd, fUsdUnit } from '../wk.js';
-import { reasons, toWhom, exactBox, doubts, partijActions, noticeDialog, DOC } from '../partij.js';
+import { reasons, toWhom, doubts, partijActions, DOC } from '../partij.js';
 import { paperHtml, drawPapers } from '../paper.js';
-import { slipPaper, slipNext, slipActions } from '../slip.js';
 
 let last = null, seenP = null, seenK = null, kant = 'lev';
 const open = new Set();       // the orders Jan opened stay open when the page refreshes
 const openK = new Set();      // the same for customers, per batch (klant-batch)
 const docSel = new Map();     // which paper is shown per order
-const slips = new Map();      // the packing slip per customer, for the open ones
 // compact: four customers per order, the rest in one line; an order that is in shows two
 const ROW = 24, FORK = 56, MAXK = 4, MAXK_IN = 2, MAXS = 5;
 // in the loods is green: Jan ticks a shipment off on Maandag and it turns green here
@@ -168,14 +167,21 @@ function more(p, d) {
       <div class="om-info stack">
         ${doubts(p)}
         <div><h3 class="h3s">In deze bestelling</h3>${lines(p)}</div>
-        ${exactBox(p, d.exactKan)}
+        ${exactLine(p, d)}
         ${why ? `<div><h3 class="h3s">Waarom dit licht</h3>${why}</div>` : ''}
       </div>
     </div>
     <div class="om3"><h3 class="h3s">Naar wie het gaat</h3>${toWhom(p)}</div>
-    <p class="om-f"><a class="btn btn-sm btn-line" href="#/leverancier/${p.leverancier_id}?maandag=${d.maandag}">${icon('file')}Leverancier, alle papieren en de Excel</a>
+    <p class="om-f"><a class="btn btn-sm btn-line" href="#/leverancier/${p.leverancier_id}?maandag=${d.maandag}">${icon('grower')}Alles over ${h(short(p.leverancier))}</a>
       <button type="button" class="btn btn-sm btn-ghost" data-act="route" data-p="${p.id}">Route wijzigen</button>
       <button type="button" class="btn btn-sm btn-ghost" data-act="nummer" data-id="${p.id}" data-nr="${h(p.nummer)}">Batchnummer wijzigen</button>${manual}</p>`;
+}
+
+// whether the purchase order is in Exact; putting it in is Maandag step 5 (the one place for Exact)
+function exactLine(p, d) {
+  const inn = p.exact === 'in_exact';
+  return `<p class="om-x">${inn ? `<span class="chip ok">${icon('check')}Inkooporder staat in Exact${p.exact_nummer ? ` · ${h(p.exact_nummer)}` : ''}</span>` : '<span class="chip dash">Inkooporder nog niet in Exact</span>'}
+    <a class="lnk small" href="#/maandag?maandag=${d.maandag}&deel=exact">${inn ? 'De boeking bij Maandag, stap 5' : p.verzonden_op ? 'In Exact zetten bij Maandag, stap 5' : 'Komt uit het verzendbewijs, daarna bij Maandag, stap 5'}</a></p>`;
 }
 
 // ================================================================ from the loods to the customer
@@ -260,7 +266,7 @@ export function customerLaneHtml(k, d) {
   const ticks = steps.map((s, i) => `<span class="ap${s.on ? ' done' : ''}" style="left:${POS[i]}%"><i></i><b>${s.k}</b><em>${h(s.t)}</em></span>`).join('');
   const pct = Math.round((done / steps.length) * 100);
   const why = customerWhy(k);
-  const label = `${k.naam}: ${fNum(k.dozen)} dozen van ${k.van.length} ${k.van.length === 1 ? 'leverancier' : 'leveranciers'}. ${word}. Klik voor de pakbon met het plantenpaspoort.`;
+  const label = `${k.naam}: ${fNum(k.dozen)} dozen van ${k.van.length} ${k.van.length === 1 ? 'leverancier' : 'leveranciers'}. ${word}. Klik voor waar het vandaan komt en de pakbon.`;
   return `<article class="lane klane t-${tone}${isOpen ? ' is-open' : ''}" id="k${key}">
     <div class="lane-top">
       <button type="button" class="lane-link" data-act="klane" data-k="${k.id}" data-key="${key}" aria-expanded="${isOpen}" aria-controls="kmore${key}" aria-label="${h(label)}"></button>
@@ -283,35 +289,35 @@ export function customerLaneHtml(k, d) {
   </article>`;
 }
 
-// ---------------------------------------------------------------- the customer opened: packing slip, plant passport, where it came from
-const slipKey = (m, id) => `${m}:${id}`;
-async function loadSlip(id, m) {
-  const x = await api(`/week/pakbonnen/klant/${id}?maandag=${m}`).catch(e => (e.status === 404 ? null : { fout: e.message }));
-  slips.set(slipKey(m, id), x);
-  return x;
+// ---------------------------------------------------------------- the customer opened: where it came from, and his slip
+// how his packing slip stands; the slip itself (approve, pdf, mail) opens on its own page
+function slipLine(k, d) {
+  const s = k.slip;
+  if (!k.van.length) return '<p class="small faint">Krijgt deze week niets, dus er is geen pakbon.</p>';
+  if (s?.status === 'akkoord') {
+    const mail = s.mail === 'verstuurd' ? `<span class="chip ok">${icon('mail')}verstuurd</span>` : s.mail === 'in_outlook' ? `<span class="chip brass">${icon('mail')}in Outlook</span>`
+      : s.gedrukt ? '<span class="chip ok">met de goederen</span>' : '<span class="chip dash">mail klaar</span>';
+    return `<p class="kslip"><span class="chip ok">${icon('check')}${h(s.nummer)}</span>${mail}${s.exact === 'in_exact' ? '<span class="chip ok">in Exact</span>' : '<span class="chip dash">nog niet in Exact</span>'}${s.gewijzigd ? '<span class="chip bad">verdeling gewijzigd</span>' : ''}</p>`;
+  }
+  return `<p class="kslip">${s?.status === 'klaar' ? '<span class="chip info">klaar voor akkoord</span>' : `<span class="chip wait">${icon('clock')}wacht</span>`}<a class="lnk small" href="#/maandag?maandag=${d.maandag}&deel=pakbon">Maken bij Maandag, stap 4</a></p>`;
 }
 
 function customerMore(k, d) {
-  const key = slipKey(d.maandag, k.id);
-  if (!slips.has(key)) return '<p class="pdfbox-wait">De pakbon laden…</p>';
-  const x = slips.get(key);
   const src = k.van.length ? `<div class="tbwrap"><table class="tb ksrc"><thead><tr><th>Leverancier</th><th>Batch</th><th>Wat</th><th class="r">Dozen</th></tr></thead><tbody>
     ${k.van.map(v => { const l = lightOf(v), here = inHall(v); return `<tr><td><a href="#/inkoop?maandag=${d.maandag}&p=${v.partij_id}"><b>${h(short(v.leverancier))}</b></a>
       <small class="faint" style="display:block"><span class="lgt" data-l="${here ? 'binnen' : h(l)}"><i></i>${here ? 'in de loods' : l === 'rood' ? 'in gevaar' : l === 'oranje' ? 'let op' : 'op schema'}</span></small></td>
       <td class="num"><b>${h(v.nummer)}</b></td><td class="small">${v.regels.map(r => `${fNum(r.dozen)} × ${h(r.naam)} ${h(r.maat)}`).join('<br>')}</td><td class="r num">${fNum(v.dozen)}</td></tr>`; }).join('')}
   </tbody></table></div>` : '<p class="small faint">Nog niets verdeeld voor deze klant.</p>';
   const kort = k.kort.length ? `<ul class="kort">${k.kort.map(x2 => `<li><b>${h(x2.naam)} ${h(x2.maat)}</b><span>vroeg ${fNum(x2.gevraagd)}, krijgt ${fNum(x2.krijgt)}</span><em class="lt t-wait">−${fNum(x2.gevraagd - x2.krijgt)}</em></li>`).join('')}</ul>` : '';
-  const slip = x && !x.fout ? slipPaper(x) : `<p class="empty">${x && x.fout ? h(x.fout) : 'Deze klant krijgt deze week nog niets, dus er is geen pakbon.'}</p>`;
   return `<div class="km">
-      <div class="km-slip">${slip}</div>
+      <section class="km-src"><h3 class="h3s">Waar het vandaan komt</h3>${src}<p class="small faint">Het batchnummer staat als C op het plantenpaspoort en als kostendrager in Exact.</p></section>
       <div class="km-info stack">
-        ${x && !x.fout ? `<section class="km-next"><h3 class="h3s">Pakbon en factuur</h3><div class="stack" style="gap:10px">${slipNext(x)}</div></section>` : ''}
-        <section><h3 class="h3s">Waar het vandaan komt</h3>${src}<p class="small faint">Het batchnummer staat als C op het plantenpaspoort en als kostendrager in Exact.</p></section>
+        <section><h3 class="h3s">Pakbon en factuur</h3>${slipLine(k, d)}</section>
         ${kort ? `<section><h3 class="h3s">Vroeg meer dan er komt</h3>${kort}</section>` : ''}
       </div>
     </div>
-    <p class="om-f"><a class="btn btn-sm btn-line" href="#/klant/${k.id}">${icon('customer')}Alles over ${h(k.naam)}</a>
-      <a class="btn btn-sm btn-ghost" href="#/pakbon/${k.id}?maandag=${d.maandag}">Bij Pakbonnen</a>
+    <p class="om-f">${k.van.length ? `<a class="btn btn-sm btn-line" href="#/pakbon/${k.id}?maandag=${d.maandag}">${icon('file')}Pakbon bekijken</a>` : ''}
+      <a class="btn btn-sm btn-ghost" href="#/klant/${k.id}">${icon('customer')}Alles over ${h(k.naam)}</a>
       <a class="btn btn-sm btn-ghost" href="#/maandag?maandag=${d.maandag}&deel=verdelen">Verdeling aanpassen</a></p>`;
 }
 
@@ -362,7 +368,7 @@ function sources(d) {
   if (n) uses.push(`${n} ${n === 1 ? 'melding' : 'meldingen'}`);
   const away = [w.status === 'weg' || w.status === 'laden' ? 'het weer' : '', s.status === 'weg' || s.status === 'laden' ? 'de stormen' : ''].filter(Boolean);
   const list = uses.length > 1 ? `${uses.slice(0, -1).join(', ')} en ${uses[uses.length - 1]}` : uses[0];
-  return `<p class="srcs-l small faint">${icon('globe')}<span>Het licht kijkt naar ${h(list)}.${away.length ? ` ${h(away.join(' en ').replace(/^h/, 'H').replace(/^d/, 'D'))} ${away.length === 1 ? 'is' : 'zijn'} nu niet bereikbaar.` : ''}</span></p>`;
+  return `<p class="srcs-l small faint">${icon('globe')}<span>Het licht kijkt naar ${h(list)}.${away.length ? ` ${h(away.join(' en ').replace(/^h/, 'H').replace(/^d/, 'D'))} ${away.length === 1 ? 'is' : 'zijn'} nu niet bereikbaar.` : ''} <a href="#/handel?deel=vervoer">Meldingen en het weer bij Vervoer</a></span></p>`;
 }
 
 const dots = list => list.filter(([, n]) => n).map(([t, n, l]) => `<span class="sw-d t-${t}" title="${h(l)}"><i aria-hidden="true"></i>${fNum(n)}</span>`).join('');
@@ -390,7 +396,6 @@ export async function render(params, query) {
   if (want && seenP !== `${d.maandag}:${want}`) { open.add(want); seenP = `${d.maandag}:${want}`; }
   const wantKey = query.get('k');
   if (wantK && seenK !== `${d.maandag}:${wantKey}`) { openK.add(wantKey); seenK = `${d.maandag}:${wantKey}`; }
-  if (kant === 'klant') await Promise.all([...new Set([...openK].map(x => Number(String(x).split('-')[0])))].filter(id => K(id)).map(id => loadSlip(id, d.maandag)));
 
   const ps = d.partijen.filter(p => p.stroom || p.regels.length);
   const count = k => ps.filter(p => p.risico?.licht === k).length;
@@ -408,11 +413,10 @@ export async function render(params, query) {
         ${sw('klant', 'customer', 'Loods → klant', `${fNum(ks.length)} klanten · ${fNum(new Set(ps.map(p => p.nummer)).size)} batches`,
           dots([['bad', kcount('bad'), 'in gevaar'], ['wait', kcount('wait'), 'let op'], ['ok', kcount('ok'), 'op schema'], ['in', kcount('in'), 'in de loods'], ['done', kcount('done'), 'pakbon klaar']]))}
       </div>
-      <div class="fl-acts">${weekNav('inkoop', d.maandag, kant === 'klant' ? '&kant=klant' : '')}
-        ${kant === 'lev' ? `<button type="button" class="btn btn-line btn-sm" data-act="melding" title="Melding over de route: staking, as, een weg dicht">${icon('plus')}Melding</button>` : ''}</div>
+      <div class="fl-acts">${weekNav('inkoop', d.maandag, kant === 'klant' ? '&kant=klant' : '')}</div>
     </div>
     ${freeBar(d)}
-    ${d.vorige.length ? `<div class="warnbox wait">${icon('info')}<span>Nog niet in Exact van week ${d.vorige[0].week}: ${d.vorige.map(p => `<a href="#/inkoop?maandag=${p.maandag}&p=${p.id}">${h(short(p.leverancier))} ${h(p.nummer)}</a>`).join(', ')}.</span></div>` : ''}`;
+    ${d.vorige.length ? `<div class="warnbox wait">${icon('info')}<span>Nog niet in Exact van week ${d.vorige[0].week}: ${d.vorige.map(p => `${h(short(p.leverancier))} ${h(p.nummer)}`).join(', ')}. <a href="#/maandag?maandag=${d.vorige[0].maandag}&deel=exact">Naar Maandag, stap 5</a></span></div>` : ''}`;
 
   if (kant === 'klant') {
     const bs = batches(d, ks), none = ks.filter(k => !k.van.length);
@@ -489,7 +493,7 @@ function show(id, on) {
   if (art) art.classList.toggle('is-open', on);
   return box;
 }
-async function showK(id, key, on) {
+function showK(id, key, on) {
   const box = document.getElementById(`kmore${key}`), btn = document.querySelector(`button.lane-link[data-key="${key}"]`), art = document.getElementById(`k${key}`), k = K(id);
   if (!box || !k) return;
   if (btn) btn.setAttribute('aria-expanded', String(on));
@@ -497,14 +501,10 @@ async function showK(id, key, on) {
   if (!on) { openK.delete(key); box.hidden = true; box.innerHTML = ''; box.removeAttribute('data-hold'); return; }
   openK.add(key); box.hidden = false; box.setAttribute('data-hold', '');
   box.innerHTML = customerMore(k, last);
-  const m = last.maandag;
-  await loadSlip(id, m);
-  if (openK.has(key) && last.maandag === m) box.innerHTML = customerMore(K(id), last);
 }
 
 export const actions = {
   ...partijActions(P),
-  ...slipActions(id => slips.get(slipKey(last.maandag, id))),
   // a click on an order opens all of it; a name still goes to the customer or supplier
   lane: (el, ctx, e) => {
     if (e && e.target.closest('a')) return 'default';
@@ -515,10 +515,8 @@ export const actions = {
   klane: (el, ctx, e) => {
     if (e && e.target.closest('a')) return 'default';
     const id = Number(el.dataset.k), key = el.dataset.key || String(id), on = !openK.has(key);
-    const done = showK(id, key, on);
+    showK(id, key, on);
     if (on) reveal(document.getElementById(`kmore${key}`));
-    return done;
   },
   'om-doc': el => { docSel.set(Number(el.dataset.p), Number(el.dataset.d)); show(Number(el.dataset.p), true); },
-  melding: (el, ctx) => noticeDialog(ctx, { plekken: last.plekken }),
 };

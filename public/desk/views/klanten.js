@@ -1,46 +1,12 @@
-// Klanten: the customers Jan calls with, what they took this year, and one page per customer with
-// a quick order for the coming week, the products they take, the prices agreed in dollars and every packing slip.
+// One customer's page: a quick order for the coming weeks, what he took this year, every packing slip with whether it is
+// paid, how good he is, the products he takes and the prices agreed in dollars. The list of customers is part of
+// Bestellen en relaties.
 import { api, h, icon, fNum, fEur, toast, dialog, field, LANG } from '../core.js';
 import { spark, columns } from '../charts.js';
 import { dLong, dShort, fUsdUnit, fEur2, isoWeek, today } from '../wk.js';
 import { scoreBar, partsList, kansList } from './leverancier.js';
 
-let list = null, filter = 'alle', q = '';
 const SOORT = { kwekerij: 'Kwekerij', groothandel: 'Groothandel', tuincentrum: 'Tuincentrum', interieur: 'Interieur', bloemist: 'Bloemist', overig: 'Overig' };
-
-function rowsHtml() {
-  const t = q.trim().toLowerCase();
-  const show = list.lijst.filter(k => (filter === 'alle' || (filter === 'nu' && k.nu_dozen > 0) || (filter === 'nl' && k.land === 'NL') || (filter === 'buiten' && k.land !== 'NL'))
-    && (!t || `${k.naam} ${k.plaats} ${k.contact || ''}`.toLowerCase().includes(t)));
-  if (!show.length) return '<tr><td colspan="7" class="empty">Geen klant gevonden.</td></tr>';
-  return show.map(k => `<tr class="click" data-href="#/klant/${k.id}">
-    <td><a href="#/klant/${k.id}"><b>${h(k.naam)}</b></a><small class="faint" style="display:block">${h(k.plaats)} · ${h(k.land)} · ${h(SOORT[k.soort] || k.soort)}</small></td>
-    <td>${k.telefoon ? `<a class="lnk-plain" href="tel:${h(String(k.telefoon).replace(/\s/g, ''))}">${h(k.telefoon)}</a>` : '–'}</td>
-    <td class="r num">${k.nu_dozen ? `<b>${fNum(k.nu_dozen)}</b>` : '<span class="faint">–</span>'}${k.straks_dozen ? `<small class="faint" style="display:block">+${fNum(k.straks_dozen)} volgende</small>` : ''}</td>
-    <td class="r num">${fEur(k.omzet)}</td><td class="r num">${fNum(k.pakbonnen)}</td>
-    <td>${k.laatst ? h(dShort(k.laatst)) : '–'}</td><td>${spark(k.reeks.length ? k.reeks : [0])}</td>
-  </tr>`).join('');
-}
-
-export async function renderList() {
-  list = await api('/week/klanten');
-  const active = list.lijst.filter(k => k.nu_dozen > 0).length;
-  return `<div class="page wk">
-    <div class="ph"><div><h1>Klanten</h1><p>${fNum(list.lijst.length)} klanten. Wat ze dit jaar namen, wie er voor week ${isoWeek(list.focus)} al belde, en per klant de prijsafspraken in dollars.</p></div>
-      <div class="acts"><button type="button" class="btn btn-leaf" data-act="new">${icon('plus')}Nieuwe klant</button></div></div>
-    <div class="tools"><input type="search" placeholder="Zoek op naam of plaats" data-input="kq" value="${h(q)}" aria-label="Zoek klant">
-      <div class="seg" role="group" aria-label="Filter">${[['alle', 'Alle', list.lijst.length], ['nu', `Week ${isoWeek(list.focus)}`, active], ['nl', 'Nederland', list.lijst.filter(k => k.land === 'NL').length], ['buiten', 'Buitenland', list.lijst.filter(k => k.land !== 'NL').length]]
-        .map(([k, l, n]) => `<button type="button" data-act="f" data-f="${k}" aria-pressed="${filter === k}">${l}<small>${n}</small></button>`).join('')}</div>
-      <span class="small faint" style="margin-left:auto">Omzet ${list.jaar}: ${fEur(list.totaal)}</span></div>
-    <section class="panel"><div class="tbwrap"><table class="tb klanten"><thead><tr><th>Klant</th><th>Telefoon</th><th class="r">Week ${isoWeek(list.focus)}</th><th class="r">Omzet ${list.jaar}</th><th class="r">Facturen</th><th>Laatst</th><th>12 weken</th></tr></thead>
-      <tbody id="krows">${rowsHtml()}</tbody></table></div></section>
-  </div>`;
-}
-export function onListInput(e) {
-  if (e.target.dataset.input !== 'kq') return;
-  q = e.target.value;
-  const tb = document.getElementById('krows'); if (tb) tb.innerHTML = rowsHtml();
-}
 
 function customerForm(k = {}) {
   return `<div class="form">${field('naam', 'Naam', k.naam, { wide: true, required: true })}${field('contact', 'Contactpersoon', k.contact)}${field('telefoon', 'Telefoon', k.telefoon)}
@@ -126,10 +92,6 @@ export function mountDetail(ctx) {
 }
 
 const save = async (id, v) => api(id ? `/week/klanten/${id}` : '/week/klanten', { method: id ? 'PATCH' : 'POST', body: v });
-export const listActions = {
-  f: (el, ctx) => { filter = el.dataset.f; document.querySelectorAll('[data-act="f"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.f === filter))); const tb = document.getElementById('krows'); if (tb) tb.innerHTML = rowsHtml(); },
-  new: () => dialog({ title: 'Nieuwe klant', ok: 'Toevoegen', body: customerForm(), onOk: async v => { const r = await save(null, v); toast('Klant toegevoegd.'); location.hash = `#/klant/${r.id}`; } }),
-};
 export const detailActions = {
   paid: async (el, ctx) => { await api(`/week/pakbonnen/${el.dataset.id}/betaald`, { method: 'POST', body: { datum: today() } }); toast('Op betaald gezet.'); ctx.refresh(); },
   edit: (el, ctx) => dialog({ title: cur.klant.naam, ok: 'Opslaan', body: customerForm(cur.klant), onOk: async v => { await save(cur.klant.id, v); toast('Opgeslagen.'); ctx.refresh(); } }),

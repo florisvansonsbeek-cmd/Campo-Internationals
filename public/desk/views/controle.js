@@ -1,5 +1,5 @@
 // Controle: does everything keep to the rules, and is everything right in Exact? The desk puts the invoices and purchase
-// orders into Exact after Jan's approval; this tab only reads and checks. Four parts behind the slider:
+// orders into Exact after Jan's approval, at Maandag step 5; this tab only reads and checks. Four parts behind the slider:
 //   Regels    what is not allowed and what is, each with what the desk sees in its own data
 //   Exact     what Exact holds next to the desk, line by line (Exact Online, an export from Exact, or the demo's imitation)
 //   Archief   every paper per year and week in folders: orders, confirmations, shipping papers, invoices, offers, Excel
@@ -73,16 +73,17 @@ function exactPart(e, jaren) {
   const all = [...e.verkoop, ...e.inkoop];
   const wrong = all.filter(x => x.status === 'verschil' || x.status === 'mist'), open = all.filter(x => x.status === 'open'), good = all.filter(x => x.status === 'ok');
   const k = e.samen;
-  const canPut = e.status && (e.status.gekoppeld ? !e.status.ontbreekt.length : e.status.demo);
-  return `<div class="part-h"><div><h2>Exact</h2><p>Na jouw akkoord zet de desk elke factuur en inkooporder in Exact, met het batchnummer als kostendrager. Deze controle leest daarna alleen wat er in Exact staat en legt het naast de desk: bedrag, debiteur, kostendrager, btw en datum.</p></div>
+  // what is not in Exact yet goes in at Maandag step 5 of its own week
+  const weeks = [...open.reduce((m, x) => m.set(x.maandag, { maandag: x.maandag, week: x.week, n: (m.get(x.maandag)?.n || 0) + 1 }), new Map()).values()].sort((a, b) => a.maandag.localeCompare(b.maandag));
+  return `<div class="part-h"><div><h2>Exact</h2><p>Na jouw akkoord zet de desk elke factuur en inkooporder in Exact, bij Maandag stap 5, met het batchnummer als kostendrager. Deze controle leest daarna alleen wat er in Exact staat en legt het naast de desk: bedrag, debiteur, kostendrager, btw en datum.</p></div>
       <div class="acts">${yearSeg(jaren, 'exact')}</div></div>
     ${sourceBox(e)}
     <dl class="facts x5">
       <div><dt>Klopt</dt><dd>${fNum(k.ok)}</dd></div><div class="${k.verschil ? 't-bad' : ''}"><dt>Verschil</dt><dd>${fNum(k.verschil)}</dd></div><div class="${k.mist ? 't-bad' : ''}"><dt>Mist in Exact</dt><dd>${fNum(k.mist)}</dd></div>
       <div class="${k.open ? 't-wait' : ''}"><dt>Nog niet in Exact</dt><dd>${fNum(k.open)}</dd></div><div class="${k.onbekend ? 't-wait' : ''}"><dt>Alleen in Exact</dt><dd>${fNum(k.onbekend)}</dd></div>
     </dl>
-    ${open.length ? `<div class="next"><b>${fNum(open.length)} ${open.length === 1 ? 'stuk staat' : 'stukken staan'} klaar voor Exact</b><p>${pieces(open)}, al goedgekeurd.</p>
-      <button type="button" class="btn btn-leaf" data-act="x-zet"${canPut ? '' : ' disabled'}>${icon('check')}Zet in Exact</button>${canPut ? '' : '<small>Koppel eerst Exact (en vul de btw-codes in).</small>'}</div>` : ''}
+    ${open.length ? `<div class="next"><b>${fNum(open.length)} ${open.length === 1 ? 'stuk staat' : 'stukken staan'} nog niet in Exact</b><p>${pieces(open)}, al goedgekeurd. In Exact zetten doe je bij Maandag, stap 5 van de week zelf.</p>
+      <p class="acts-row">${weeks.map(w => `<a class="btn btn-sm btn-line" href="#/maandag?maandag=${w.maandag}&deel=exact">Naar week ${w.week}</a>`).join('')}</p></div>` : ''}
     ${wrong.length ? `<section class="panel"><header><h2>Wat niet klopt</h2><span class="sub">pas het aan in Exact, of heropen de pakbon</span></header>
       <div class="tbwrap"><table class="tb xt"><thead><tr><th>Stand</th><th>Stuk</th><th>Relatie</th><th class="r">Bedrag</th><th>Wat er anders is</th></tr></thead><tbody>${wrong.map(exactRow).join('')}</tbody></table></div></section>`
       : e.bron ? `<p class="okline">${icon('check')}Alles wat in Exact staat, klopt met de desk.</p>` : ''}
@@ -154,11 +155,10 @@ function listRows() {
 }
 function databasePart(d, y, jaren) {
   const L = LISTS[list];
-  return `<div class="part-h"><div><h2>Database</h2><p>Alles wat de desk weet, altijd terug te halen: de grote Excel met elke regel en formules, de lijsten van planten, klanten, leveranciers, batches en facturen, het jaar in cijfers en een back-up van de hele database.</p></div>
+  return `<div class="part-h"><div><h2>Database</h2><p>Alles wat de desk weet, altijd terug te halen: de grote Excel met elke regel en formules, de lijsten van planten, klanten, leveranciers, batches en facturen, het jaar in cijfers en een back-up van de hele database. De papieren als zip staan bij Archief.</p></div>
       <div class="acts">${yearSeg(jaren, 'database')}</div></div>
-    <div class="dl3">
+    <div class="dl3 dl2">
       <a class="dlc" href="/api/week/excel?jaar=${y.jaar}" download><span>${icon('db')}</span><b>Excel ${y.jaar}</b><small>Overzicht, Inkoop, Verkoop, Batches, Leveranciers, Klanten, Planten, Koersen en Plantenpaspoorten. Met formules.</small></a>
-      <a class="dlc" href="/api/week/archief.zip?jaar=${y.jaar}" download><span>${icon('file')}</span><b>Archief ${y.jaar}</b><small>Alle papieren en facturen van het jaar in mappen, als zip.</small></a>
       <a class="dlc" href="/api/week/backup.zip" download><span>${icon('shield')}</span><b>Back-up</b><small>De hele database als CSV per tabel (${h(d.grootte || '')}). Zonder wachtwoorden of sleutels.</small></a>
     </div>
     ${yearHtml(y)}
@@ -214,18 +214,6 @@ export const actions = {
     document.getElementById('dbh').innerHTML = `<tr>${L.head.map((c, i) => `<th class="${L.num.includes(i) ? 'r' : ''}">${h(c)}</th>`).join('')}</tr>`;
     const inp = document.querySelector('[data-input="dq"]'); if (inp) inp.placeholder = `Zoek in ${L.t.toLowerCase()}`;
     document.getElementById('dbrows').innerHTML = listRows();
-  },
-  'x-zet': (el, ctx) => {
-    const open = [...E.verkoop, ...E.inkoop].filter(x => x.status === 'open');
-    dialog({
-      title: 'In Exact zetten', ok: 'Zet in Exact',
-      body: `<p>${pieces(open)} van ${jaar} ${open.length === 1 ? 'gaat' : 'gaan'} naar ${E.bron === 'demo' ? 'het demo-Exact' : 'Exact'}, elke regel met het batchnummer als kostendrager.</p><p class="small faint">Alles is al door jou goedgekeurd. Daarna leest de controle terug wat er in Exact staat.</p>`,
-      onOk: async () => {
-        const r = await api('/week/exact/zet', { method: 'POST', body: { alles: true, jaar } });
-        toast(`${r.gezet} in Exact gezet${r.fouten.length ? `; ${r.fouten.length} niet: ${r.fouten[0].ref}: ${r.fouten[0].fout}` : ''}.`);
-        ctx.refresh();
-      },
-    });
   },
   'x-lees': async (el, ctx) => { el.disabled = true; const e = await api(`/week/controle/exact?jaar=${jaar}&lezen=1`).catch(x => { el.disabled = false; throw x; }); toast(e.fout ? e.fout : 'Exact opnieuw gelezen.'); ctx.refresh(); },
   'x-import': (el, ctx) => dialog({

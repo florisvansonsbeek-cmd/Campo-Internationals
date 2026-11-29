@@ -1,18 +1,17 @@
 // One packing slip that is also the invoice, with the plant passport on it: the paper as the customer sees it, what Jan
-// does next (approve, mail it, Exact) and the buttons for that. The Pakbonnen tab and the Inkoop page (from the loods to
-// the customer) show the very same slip.
-import { api, h, icon, fNum, toast, copy, dialog, field } from './core.js';
+// does next (approve, the pdf, the mail, reopen) and the buttons for that. It is shown on one page only, the slip itself
+// (#/pakbon/klant, under Maandag step 4). Whether it is in Exact shows here too; putting it in is Maandag step 5.
+import { api, h, icon, fNum, toast, dialog } from './core.js';
 import { dLong, dShort, dayTime, fKoers, fEur2, fEurUnit, fUsdUnit, passportHtml } from './wk.js';
 
 export const VAT = { nl: 'Btw 9%', verlegd: 'Btw verlegd', export: 'Export' };
 
-// the state of a slip in chips: waiting, ready, or approved with Exact and the mail
+// the state of a slip in chips: waiting, ready, or approved with the mail (whether it is in Exact has its own line)
 export function slipStatus(s) {
   if (s.status === 'wacht') return `<span class="chip wait" title="${h(s.reden || '')}">${icon('clock')}Wacht</span>`;
   if (s.status === 'klaar') return '<span class="chip info">Klaar voor akkoord</span>';
   const c = s.concept, out = [`<span class="chip ok">${icon('check')}${h(s.pakbon.nummer)}</span>`];
   if (s.gewijzigd) out.push('<span class="chip bad">Verdeling gewijzigd</span>');
-  out.push(s.pakbon.exact === 'in_exact' ? '<span class="chip ok">Exact</span>' : '<span class="chip dash">Exact</span>');
   out.push(c && c.status === 'verstuurd' ? `<span class="chip ok">${icon('mail')}Verstuurd</span>` : c && c.status === 'in_outlook' ? `<span class="chip brass">${icon('mail')}In Outlook</span>` : `<span class="chip dash">${icon('mail')}Concept</span>`);
   return out.join('');
 }
@@ -57,16 +56,13 @@ export function slipNext(x) {
       <button type="button" class="btn btn-sm btn-ghost" data-act="slip-paper" data-id="${s.id}">Met de goederen meegegeven</button>` : c && c.status === 'verstuurd' ? `<span class="chip ok">${icon('check')}Verstuurd ${h(dayTime(c.verstuurd_op))}</span>` : ''}</p>
     ${c && c.status !== 'verstuurd' && !outlook ? '<p class="small faint">Open in Outlook geeft een nieuwe mail met de pdf erbij; jij drukt op verzenden. Met Outlook gekoppeld (Koppelingen) staan ze allemaal tegelijk bij Concepten.</p>' : ''}
     <h3 class="mini-h">Exact</h3>
-    <p class="acts-row">${s.exact === 'in_exact' ? `<span class="chip ok">${icon('check')}Staat in Exact</span><button type="button" class="lnk small" data-act="slip-exact-back" data-id="${s.id}">Terugzetten</button>`
-      : x.exactKan && x.exactKan.kan ? `<button type="button" class="btn btn-sm btn-leaf" data-act="slip-exact-zet" data-id="${s.id}">${icon('check')}Zet in ${x.exactKan.bron === 'demo' ? 'demo-Exact' : 'Exact'}</button><button type="button" class="lnk small" data-act="slip-exact-in" data-id="${s.id}">met de hand gezet</button>`
-        : `<button type="button" class="btn btn-sm btn-leaf" data-act="slip-exact-in" data-id="${s.id}">${icon('check')}Staat in Exact</button>`}
-      <button type="button" class="btn btn-sm btn-line" data-act="slip-exact-copy" data-k="${k}">${icon('copy')}Kopieer regels</button></p>
-    <p class="small faint">Elke regel met het batchnummer als kostendrager. Zo telt Exact per regio en per week wat erin en eruit gaat. <a href="#/controle?deel=exact">Controle</a> kijkt of het goed staat.</p>
+    <p class="acts-row">${s.exact === 'in_exact' ? `<span class="chip ok">${icon('check')}Staat in Exact</span>` : '<span class="chip dash">Nog niet in Exact</span>'}
+      <a class="lnk small" href="#/maandag?maandag=${m}&deel=exact">${s.exact === 'in_exact' ? 'De boeking bij Maandag, stap 5' : 'In Exact zetten bij Maandag, stap 5'}</a></p>
     <p><button type="button" class="lnk small" data-act="slip-reopen" data-id="${s.id}">Pakbon heropenen</button></p>`;
 }
 
-// the buttons above; slipOf(klant_id) gives the slip that is on the screen (for copying its lines)
-export function slipActions(slipOf) {
+// the buttons above
+export function slipActions() {
   return {
     'slip-approve': async (el, ctx) => {
       el.disabled = true;
@@ -81,23 +77,6 @@ export function slipActions(slipOf) {
       ctx.refresh();
     },
     'slip-paper': async (el, ctx) => { await api(`/week/pakbonnen/${el.dataset.id}/papier`, { method: 'POST', body: {} }); toast('Genoteerd: met de goederen meegegeven.'); ctx.refresh(); },
-    'slip-exact-in': (el, ctx) => dialog({
-      title: 'Staat in Exact', ok: 'Staat in Exact', body: field('nummer', 'Factuurnummer in Exact (mag leeg)', ''),
-      onOk: async v => { await api('/week/pakbonnen/exact', { method: 'POST', body: { ids: [Number(el.dataset.id)], nummer: v.nummer || null } }); toast('Staat in Exact.'); ctx.refresh(); },
-    }),
-    'slip-exact-zet': async (el, ctx) => {
-      el.disabled = true;
-      const r = await api('/week/exact/zet', { method: 'POST', body: { pakbonnen: [Number(el.dataset.id)] } }).catch(x => { el.disabled = false; throw x; });
-      toast(r.gezet ? 'Staat in Exact. Controle kijkt of het klopt.' : r.fouten[0]?.fout || 'Niet gelukt.');
-      ctx.refresh();
-    },
-    'slip-exact-back': async (el, ctx) => { await api('/week/pakbonnen/exact', { method: 'POST', body: { ids: [Number(el.dataset.id)], terug: true } }); toast('Teruggezet.'); ctx.refresh(); },
-    'slip-exact-copy': async el => {
-      const x = slipOf(Number(el.dataset.k));
-      if (!x) return;
-      await copy([`Klant\t${x.klant.naam}\t${x.klant.exact_code || ''}`, `Factuur\t${x.nummer}\t${x.datum}`, 'Aantal\tOmschrijving\tPrijs EUR\tBedrag EUR\tKostendrager',
-        ...x.regels.map(r => [r.stuks, r.omschrijving, String(r.prijs_eur).replace('.', ','), String(r.bedrag).replace('.', ','), r.partij].join('\t'))].join('\n'));
-    },
     'slip-reopen': (el, ctx) => dialog({
       title: 'Pakbon heropenen', ok: 'Heropenen', danger: true,
       body: '<p>Het factuurnummer blijft. Het concept in Outlook gaat weg; na een nieuw akkoord komt er een nieuw concept.</p>',

@@ -1,12 +1,11 @@
-// One supplier: what he delivers this week and whether it arrives, everything his mail contained (the order, the
-// confirmation, the shipping papers), how the desk processed it step by step, where it stands in the big Excel,
-// and how good he really is over the last half year.
+// One supplier: who he is and his route, his shipment of the week in one line (the order itself, with its papers, doubts
+// and lines, is on the Overzicht), how the desk processed it step by step, where it stands in the big Excel, and how
+// good he really is over the last half year with his latest shipments.
 import { api, h, icon, fNum, fEur, toast, dialog, field, waLink } from '../core.js';
 import { dLong, dShort, dayTime, isoWeek, zn, regio, stageChip, fUsd, fUsdUnit } from '../wk.js';
-import { stoplicht, reasons, lines, toWhom, docsRow, doubts, exactBox, partijActions } from '../partij.js';
-import { laneHtml } from './inkoop.js';
+import { stoplicht, partijActions } from '../partij.js';
 
-let cur = null, openList = false;
+let cur = null;
 const pct = v => (v == null ? '–' : `${Math.round(v * 100)}%`);
 const scoreBar = (v, { big = false } = {}) => (v == null ? '<span class="faint small">te weinig gegevens</span>'
   : `<span class="sc${big ? ' big' : ''}" data-s="${v >= 70 ? 'g' : v >= 55 ? 'o' : 'r'}"><span class="sc-b" aria-hidden="true"><i style="width:${Math.max(3, Math.min(100, v))}%"></i></span><b>${Math.round(v)}</b></span>`);
@@ -61,7 +60,6 @@ function historyTable(list) {
 export async function render(params, query) {
   const m = query.get('maandag');
   const d = await api(`/week/leveranciers/${params.id}${m ? `?maandag=${m}` : ''}`);
-  if (!cur || cur.leverancier.id !== d.leverancier.id || cur.maandag !== d.maandag) openList = false;
   cur = d;
   const l = d.leverancier, p = d.partij, s = d.stat, r = p?.risico;
   const tel = x => String(x || '').replace(/\s/g, '');
@@ -79,21 +77,13 @@ export async function render(params, query) {
         <button type="button" class="lnk small" data-act="lev-edit">Gegevens en route wijzigen</button></p></div>
       <div class="prof-s">${s && s.score != null ? `<span class="badge-s" data-s="${s.score >= 70 ? 'g' : s.score >= 55 ? 'o' : 'r'}"><b>${s.score}</b><small>${h(s.label.naam)}</small></span>` : ''}</div></div>
     <div class="acts-row">${nav}</div>
-    ${p ? `<section class="panel partij" data-l="${h(r?.licht || '')}"><header><h2>${r?.licht ? stoplicht(r.licht) : ''} ${zn(p.nummer)} wat hij levert</h2><span class="ph-chips">${stageChip(p.stage)}${p.twijfels ? ` <span class="chip wait">${p.twijfels} nakijken</span>` : ''}</span></header>
-          <div class="lanes flat">${laneHtml(p, { geteld: d.geteld, plekken: d.plekken, maandag: d.maandag }, { interactive: false })}</div>
-          <div class="body stack">
-            ${r ? reasons(r, { doubt: !p.twijfels }) : ''}
-            ${doubts(p)}
-            <div class="row-a"><button type="button" class="btn btn-sm btn-line" data-act="flow" data-p="${p.id}" aria-expanded="${openList}" aria-controls="lfull">${icon('file')}<span>${openList ? 'Verberg de volledige lijst' : 'Volledige lijst'}</span></button>
-              <a class="btn btn-sm btn-ghost" href="#/inkoop?maandag=${d.maandag}&p=${p.id}">${icon('in')}Op de Inkoop-pagina</a>
-              <button type="button" class="btn btn-sm btn-ghost" data-act="route" data-p="${p.id}">Route van deze zending</button></div>
-            <div class="full stack" id="lfull"${openList ? '' : ' hidden'}><h3>Maten, aantallen en prijzen</h3>${lines(p)}<h3>Naar wie het gaat</h3>${toWhom(p)}${exactBox(p)}</div>
-          </div></section>` : ''}
+    ${p ? `<section class="panel lzend" data-l="${h(r?.licht || '')}"><div class="lz">
+        <div class="lz-t">${r?.licht ? stoplicht(r.licht) : ''}<div><b>${zn(p.nummer)} · week ${d.week}</b><span>${fNum(p.dozen)} dozen${r?.licht === 'oranje' || r?.licht === 'rood' ? ` · ${h(r.kop)}` : ''}</span></div></div>
+        <span class="ph-chips">${stageChip(p.stage)}${p.twijfels ? ` <span class="chip wait">${p.twijfels} nakijken</span>` : ''}</span>
+        <a class="btn btn-sm btn-leaf" href="#/inkoop?maandag=${d.maandag}&p=${p.id}">${icon('in')}Bestelling en papieren op het Overzicht</a></div></section>` : ''}
     <div class="grid2 after-p">
       <div class="stack">
-        ${p ? `<section class="panel"><header><h2>Uit zijn mail</h2><span class="sub">${fNum(p.docs.length)} ${p.docs.length === 1 ? 'stuk' : 'stukken'} voor ${h(p.nummer)}</span></header>
-          <div class="body stack"><p class="small muted">Alles wat er voor deze zending heen en weer ging: Jans bestelling, de bevestiging en de verzendpapieren. Klik een stuk voor het origineel naast wat de desk eruit las.</p>${docsRow(p)}</div></section>
-        <section class="panel"><header><h2>Zo is het verwerkt</h2><span class="sub">van mail tot Excel</span></header>
+        ${p ? `<section class="panel"><header><h2>Zo is het verwerkt</h2><span class="sub">van mail tot Excel</span></header>
           <ol class="vstp">${d.verwerking.map(x => `<li><span class="when">${h(x.wanneer || '')}</span><span class="who">${h(x.wie === 'desk' ? 'De desk' : x.wie)}</span><span class="what">${h(x.tekst)}${x.doc ? ` <button type="button" class="lnk small" data-act="doc" data-p="${p.id}" data-d="${x.doc}">bekijk</button>` : ''}</span></li>`).join('')}
             <li><span class="when"></span><span class="who">De desk</span><span class="what">Staat in de grote Excel: blad Inkoop ${h(d.excel?.inkoopRange || '')}, blad Partijen rij ${fNum(d.excel?.partijen)}.</span></li></ol></section>
         ${excelPanel(d)}`
@@ -113,15 +103,6 @@ export async function render(params, query) {
 
 export const actions = {
   ...partijActions(() => cur.partij),
-  flow: (el, ctx, e) => {
-    if (e && e.target.closest('a')) return 'default';
-    const full = document.getElementById('lfull'), btn = document.querySelector('button[data-act="flow"]');
-    if (!full) return;
-    openList = full.hidden;
-    full.hidden = !openList;
-    if (btn) { btn.setAttribute('aria-expanded', String(openList)); btn.querySelector('span').textContent = openList ? 'Verberg de volledige lijst' : 'Volledige lijst'; }
-    if (openList && el.tagName !== 'BUTTON') setTimeout(() => full.scrollIntoView({ behavior: 'smooth', block: 'start' }), 20);
-  },
   'lev-edit': (el, ctx) => {
     const l = cur.leverancier;
     dialog({

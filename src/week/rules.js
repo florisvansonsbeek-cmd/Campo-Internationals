@@ -173,8 +173,8 @@ export async function rules({ jaar = Number(today().slice(0, 4)) } = {}) {
     'Het plantenpaspoort hoort aan de handelseenheid (de doos of bos). Campo zet A, B, C en D ook op de pakbon en factuur, zodat elke klant kan terugvinden waar zijn planten vandaan komen.', 'EU 2016/2031; Campo',
     info('Elke pakbon en factuur van de desk heeft het plantenpaspoort per soort en batch.'));
   add('wel', 'Exact', 'Na Jans akkoord de factuur door de desk in Exact laten zetten',
-    'Jan keurt de pakbon goed; daarna zet de desk hem in Exact met het batchnummer als kostendrager. De controle leest daarna alleen wat er in Exact staat en vergelijkt het.', 'Campo',
-    info('Zie het deel Exact op deze tab.', { link: { href: '#/controle?deel=exact', tekst: 'Naar Exact' } }));
+    'Jan keurt de pakbon goed; daarna zet de desk hem op zijn klik in Exact (Maandag, stap 5) met het batchnummer als kostendrager. De controle leest daarna alleen wat er in Exact staat en vergelijkt het.', 'Campo',
+    info('In Exact zetten doe je bij Maandag, stap 5; nakijken bij het deel Exact op deze tab.', { link: { href: '#/maandag?deel=exact', tekst: 'Naar Maandag, stap 5' } }));
 
   const samen = { fout: out.filter(r => r.status === 'fout').length, let_op: out.filter(r => r.status === 'let_op').length, ok: out.filter(r => r.status === 'ok').length };
   return { jaar, regels: out, samen };

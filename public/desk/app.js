@@ -3,7 +3,7 @@ import { api, h, icon, MARK, toast, dialog, waLink, mailLink, copy, fTime } from
 import { chartEvents } from './charts.js';
 import * as inkoop from './views/inkoop.js';
 import * as maandag from './views/maandag.js';
-import * as pakbonnen from './views/pakbonnen.js';
+import * as pakbon from './views/pakbon.js';
 import * as handel from './views/handel.js';
 import * as controle from './views/controle.js';
 import * as klanten from './views/klanten.js';
@@ -12,15 +12,16 @@ import * as koppelingen from './views/koppelingen.js';
 import * as uitleg from './views/uitleg.js';
 
 const app = document.getElementById('app');
-let me = null, badge = { inkoop: 0, pakbonnen: 0 };
+let me = null, badge = { inkoop: 0, maandag: 0 };
 
-// the desk in the order Jan uses it: the overview first, Monday in the hall, the packing slips with invoices, then ordering
-// and everything about customers, suppliers and prices, and the check of what went into Exact with the archive
+// the desk in the order Jan uses it: the overview first, Monday in the hall (with the packing slips and Exact), then
+// ordering and everything about customers, suppliers and prices, and the check of what is in Exact with the archive.
+// Every function has one place; an old address that moved lands where it went.
+const MOVED = { pakbonnen: ['maandag', { deel: 'pakbon' }] };
 const ROUTES = [
   { re: /^(inkoop|overzicht|week)?$/, nav: 'inkoop', title: 'Overzicht', view: inkoop.render, actions: inkoop.actions, mount: inkoop.mount, every: inkoop.refreshEvery },
   { re: /^maandag$/, nav: 'maandag', title: 'Maandag', view: maandag.render, actions: maandag.actions, mount: maandag.mount, change: maandag.onChange },
-  { re: /^pakbonnen$/, nav: 'pakbonnen', title: 'Pakbonnen en facturen', view: pakbonnen.render, actions: pakbonnen.actions },
-  { re: /^pakbon\/(\d+)$/, keys: ['klant'], nav: 'pakbonnen', title: 'Pakbon en factuur', view: pakbonnen.renderOne, actions: pakbonnen.actions },
+  { re: /^pakbon\/(\d+)$/, keys: ['klant'], nav: 'maandag', title: 'Pakbon en factuur', view: pakbon.render, actions: pakbon.actions },
   { re: /^(handel|bestellen|relaties|klanten)$/, keys: ['pad'], nav: 'handel', title: 'Bestellen en relaties', view: handel.render, actions: handel.actions, mount: handel.mount, change: handel.onChange, input: handel.onInput },
   { re: /^klant\/(\d+)$/, keys: ['id'], nav: 'handel', title: 'Klant', view: klanten.renderDetail, actions: klanten.detailActions, mount: klanten.mountDetail },
   { re: /^leverancier\/(\d+)$/, keys: ['id'], nav: 'handel', title: 'Leverancier', view: leverancier.render, actions: leverancier.actions },
@@ -30,9 +31,10 @@ const ROUTES = [
 ];
 // key, label, icon, short label on phones, the day it belongs to
 const NAV = [
-  ['inkoop', 'Overzicht', 'flow', 'Overzicht'], ['maandag', 'Maandag', 'shed', 'Maandag', 'ma'], ['pakbonnen', 'Pakbonnen en facturen', 'file', 'Pakbon'],
+  ['inkoop', 'Overzicht', 'flow', 'Overzicht'], ['maandag', 'Maandag', 'shed', 'Maandag', 'ma'],
   ['handel', 'Bestellen en relaties', 'rel', 'Handel'], ['controle', 'Controle', 'shield', 'Controle'],
 ];
+const BADGE = new Set(['inkoop', 'maandag']);     // what still asks for something there
 const NAV2 = [['koppelingen', 'Koppelingen', 'plug'], ['uitleg', 'Zo werkt het', 'book']];
 
 function parse() {
@@ -80,12 +82,12 @@ function shell() {
       <div class="top-r"><span class="clock" id="clock"></span><span class="who">${h(me.naam)}</span><button class="btn btn-sm btn-line" data-act="logout">${icon('logout')}<span class="sr">Uitloggen</span></button></div>
     </header>
     <div class="shell">
-      <aside class="rail"><nav aria-label="Desk">${NAV.map(([k, l, ic, , dag]) => `<a href="#/${k}" data-nav="${k}">${icon(ic)}<span>${l}</span>${k === 'inkoop' || k === 'pakbonnen' ? `<span class="pill-n" data-badge="${k}" hidden></span>` : ''}${dag ? `<small class="dag">${dag}</small>` : ''}</a>`).join('')}</nav>
+      <aside class="rail"><nav aria-label="Desk">${NAV.map(([k, l, ic, , dag]) => `<a href="#/${k}" data-nav="${k}">${icon(ic)}<span>${l}</span>${BADGE.has(k) ? `<span class="pill-n" data-badge="${k}" hidden></span>` : ''}${dag ? `<small class="dag">${dag}</small>` : ''}</a>`).join('')}</nav>
         <div class="sep"></div><nav aria-label="Meer">${NAV2.map(([k, l, ic]) => `<a href="#/${k}" data-nav="${k}">${icon(ic)}<span>${l}</span></a>`).join('')}</nav>
         <div class="sep"></div><p class="note">De desk leest, telt, verdeelt en zet klaar. Jan bestelt, keurt goed en verstuurt.</p><p class="note"><a href="/">Naar de website</a></p></aside>
       <main id="main" tabindex="-1"></main>
     </div>
-    <nav class="tabs-m" aria-label="Desk">${NAV.map(([k, l, ic, short]) => `<a href="#/${k}" data-nav="${k}">${icon(ic)}${short || l}${k === 'inkoop' || k === 'pakbonnen' ? `<span class="pill-n" data-badge="${k}" hidden></span>` : ''}</a>`).join('')}</nav>`;
+    <nav class="tabs-m" aria-label="Desk">${NAV.map(([k, l, ic, short]) => `<a href="#/${k}" data-nav="${k}">${icon(ic)}${short || l}${BADGE.has(k) ? `<span class="pill-n" data-badge="${k}" hidden></span>` : ''}</a>`).join('')}</nav>`;
   tick(); setInterval(tick, 15000);
   setupSearch();
   updateBadges();
@@ -101,6 +103,13 @@ async function updateBadges() {
 let current = null, timer = null, soon = null, seq = 0;
 async function route({ keepScroll = false } = {}) {
   if (!me) return;
+  const [path0, qs0] = location.hash.replace(/^#\/?/, '').split('?');
+  if (MOVED[path0]) {
+    const [to, add] = MOVED[path0], q = new URLSearchParams(qs0 || '');
+    for (const [k, v] of Object.entries(add)) q.set(k, v);
+    location.replace(`#/${to}?${q}`);
+    return;
+  }
   const { r, params, query } = parse();
   const main = document.getElementById('main');
   document.querySelectorAll('[data-nav]').forEach(a => { if (a.dataset.nav === r.nav) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });

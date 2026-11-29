@@ -843,11 +843,13 @@ export async function overview(maandag = focusMonday(), { now = new Date() } = {
 export async function badges(now = new Date()) {
   const m = focusMonday();
   const weeks = [addDays(m, -7), m];
-  // how many shipments and packing slips still ask for something (each counted once)
+  // what still asks for something, on the tab where it is done (each counted once): on the Overzicht the shipping
+  // papers the desk doubts; on Maandag the approved slips not yet sent or in Exact, and the purchase orders not in Exact
   const r = await one(`SELECT
       (SELECT count(*) FROM partijen p WHERE p.maandag = ANY($1) AND p.verzonden_op <= $2
-         AND (p.exact = 'open' OR EXISTS (SELECT 1 FROM partij_regels r WHERE r.partij_id = p.id AND r.twijfel IS NOT NULL))) AS inkoop,
+         AND EXISTS (SELECT 1 FROM partij_regels r WHERE r.partij_id = p.id AND r.twijfel IS NOT NULL)) AS inkoop,
       (SELECT count(*) FROM pakbonnen s WHERE s.maandag = ANY($1) AND s.status = 'akkoord'
-         AND (s.exact = 'open' OR EXISTS (SELECT 1 FROM concepten c WHERE c.pakbon_id = s.id AND c.status IN ('concept','in_outlook')))) AS pakbonnen`, [weeks, now]);
-  return { inkoop: r.inkoop, pakbonnen: r.pakbonnen };
+         AND (s.exact = 'open' OR EXISTS (SELECT 1 FROM concepten c WHERE c.pakbon_id = s.id AND c.status IN ('concept','in_outlook'))))
+      + (SELECT count(*) FROM partijen p WHERE p.maandag = ANY($1) AND p.verzonden_op <= $2 AND p.exact = 'open') AS maandag`, [weeks, now]);
+  return { inkoop: Number(r.inkoop), maandag: Number(r.maandag) };
 }

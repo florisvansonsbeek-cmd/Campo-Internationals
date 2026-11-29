@@ -1,6 +1,7 @@
-// One shipment, the same on Inkoop and on the supplier's page: does it arrive (the route with its light and the reasons),
-// the full list, to whom it goes, the papers and the purchase order for Exact.
-import { api, h, icon, fNum, toast, copy, dialog, field } from './core.js';
+// One shipment, opened on the Overzicht: does it arrive (the route with its light and the reasons), the full list, to
+// whom it goes and the papers. Notices about the route are made and solved at Vervoer; the purchase order goes into
+// Exact at Maandag step 5.
+import { api, h, icon, fNum, toast, dialog, field } from './core.js';
 import { dayTime, dShort, zn, regio, stageChip, delta, fUsd, fUsdUnit, readFile } from './wk.js';
 import { paperHtml, drawPapers } from './paper.js';
 
@@ -18,13 +19,14 @@ export const stoplicht = l => `<span class="sl" data-l="${h(l || '')}" role="img
 export const lightChip = l => `<span class="lgt" data-l="${h(l || '')}"><i aria-hidden="true"></i>${h(lightWord(l))}</span>`;
 
 const BRON = { demo: 'Voorbeeld', jan: 'Melding van Jan', desk: 'De desk', 'met.no': 'Weerbericht MET Norway', nhc: 'Orkaancentrum NHC', kalender: 'Kalender' };
-// the doubt on the papers has its own box with the answers, so a card can leave it out here
-export function reasons(r, { info = true, actions = true, doubt = true } = {}) {
+// the doubt on the papers has its own box with the answers, so a card can leave it out here; Jan's own notices are
+// solved at Vervoer, where they are listed
+export function reasons(r, { info = true, doubt = true } = {}) {
   const list = (r?.redenen || []).filter(x => (info || x.ernst !== 'info') && (doubt || !x.twijfel));
   if (!list.length) return '';
   return `<ul class="rsn">${list.map(x => `<li class="e-${h(x.ernst)}">
       <i aria-hidden="true"></i><div><b>${h(x.tekst)}</b>${x.uitleg ? `<p>${h(x.uitleg)}</p>` : ''}
-      <small>${h(BRON[x.bron] || 'De desk')}${x.plek ? ` · ${h(x.plek)}` : ''}${x.tot ? ` · tot ${h(dayTime(x.tot))}` : ''}${actions && x.id && x.bron === 'jan' ? ` · <button type="button" class="lnk small" data-act="melding-weg" data-id="${x.id}">Opgelost</button>` : ''}</small></div></li>`).join('')}</ul>`;
+      <small>${h(BRON[x.bron] || 'De desk')}${x.plek ? ` · ${h(x.plek)}` : ''}${x.tot ? ` · tot ${h(dayTime(x.tot))}` : ''}${x.id && x.bron === 'jan' ? ' · <a class="lnk small" href="#/handel?deel=vervoer">opgelost? bij Vervoer</a>' : ''}</small></div></li>`).join('')}</ul>`;
 }
 
 // farm, airports, the truck, the hall: each stop with its own light
@@ -57,23 +59,6 @@ export function timeline(p) {
   return `<ol class="tl">${st.map(([t, at, exp, sub]) => `<li class="${at ? 'done' : ''}"><b>${t}</b><span>${at ? h(dayTime(at)) : exp ? `verwacht ${h(dayTime(exp))}` : '–'}</span>${sub ? `<small>${h(sub)}</small>` : ''}</li>`).join('')}</ol>`;
 }
 
-export function lines(p) {
-  return `<div class="tbwrap"><table class="tb lines"><thead><tr><th>Product</th><th class="r">Besteld</th><th class="r">Bevestigd</th><th class="r">Verzonden</th><th class="r">Per doos</th><th class="r">Stuks</th><th class="r">Prijs</th><th class="r">Bedrag</th><th></th></tr></thead><tbody>
-    ${p.regels.map(r => {
-      const stuks = (r.verzonden ?? r.bevestigd ?? r.besteld ?? 0) * r.per_doos;
-      return `<tr class="${r.twijfel ? 'doubt' : ''}" id="r${r.id}">
-        <td><b>${h(r.product)} ${h(r.maat)}</b><small class="faint" style="display:block">${h(r.soort)}</small>${r.twijfel ? `<p class="why-d">${icon('warn')}${h(r.twijfel)}</p>` : ''}</td>
-        <td class="r num">${r.besteld == null ? '–' : fNum(r.besteld)}</td>
-        <td class="r num">${r.bevestigd == null ? '–' : fNum(r.bevestigd)} ${delta(r.besteld, r.bevestigd)}</td>
-        <td class="r num">${r.verzonden == null ? '–' : `<b>${fNum(r.verzonden)}</b>`} ${delta(r.bevestigd ?? r.besteld, r.verzonden)}${r.zekerheid != null && r.verzonden != null ? `<small class="conf ${r.zekerheid >= 90 ? 'hi' : r.zekerheid >= 75 ? 'mid' : 'lo'}" title="Hoe zeker de desk het las">${r.zekerheid}%</small>` : ''}</td>
-        <td class="r num">${fNum(r.per_doos)}</td><td class="r num">${fNum(stuks)}</td><td class="r num">${fUsdUnit(r.prijs_usd)}</td><td class="r num">${fUsd(stuks * r.prijs_usd)}</td>
-        <td class="r nowrap">${r.twijfel ? `<button type="button" class="btn btn-sm btn-leaf" data-act="line-ok" data-id="${r.id}">${fNum(r.verzonden)} klopt</button> ` : ''}<button type="button" class="btn btn-sm btn-ghost" data-act="line-edit" data-id="${r.id}" data-p="${p.id}" aria-label="Aanpassen">${icon('edit')}</button></td>
-      </tr>`;
-    }).join('')}
-  </tbody><tfoot><tr><td><b>Samen</b></td><td class="r num">${fNum(sum(p.regels, r => r.besteld || 0))}</td><td class="r num">${p.bevestigd_op ? fNum(sum(p.regels, r => r.bevestigd || 0)) : '–'}</td><td class="r num">${p.verzonden_op ? `<b>${fNum(sum(p.regels, r => r.verzonden || 0))}</b>` : '–'}</td>
-    <td></td><td class="r num">${fNum(sum(p.regels, r => (r.verzonden ?? r.bevestigd ?? r.besteld ?? 0) * r.per_doos))}</td><td></td><td class="r num">${fUsd(p.totaal_usd)}</td><td></td></tr></tfoot></table></div>`;
-}
-
 // to whom every line goes: the stream as a list
 export function toWhom(p) {
   const st = p.stroom;
@@ -85,30 +70,6 @@ export function toWhom(p) {
   const rest = st.regels.filter(r => r.rest > 0);
   if (rest.length) rows.push(`<li class="t-wait"><b>Over in de loods</b><span>${rest.map(r => `${fNum(r.rest)} × ${h(r.naam)} ${h(r.maat)}`).join(' · ')}</span><em>${fNum(st.rest)}</em></li>`);
   return `<ul class="whom">${rows.join('')}</ul><p class="small faint">${st.basis === 'geteld' ? 'Zoals Jan het maandag verdeelde.' : 'Voorstel van de desk uit de telefoonbestellingen. Maandag na het tellen verdeel je het echt.'}</p>`;
-}
-
-export function exactBox(p, kan = null) {
-  const ready = p.verzonden_op && !p.twijfels;
-  const push = kan && kan.kan;
-  return `<div class="exact ${p.exact === 'in_exact' ? 'is-in' : ''}">
-    <div class="exact-h"><b>Inkooporder voor Exact</b><span class="small muted">${h(p.leverancier)} · valuta USD · kostendrager <b>${h(p.nummer)}</b> · ${fUsd(p.totaal_usd)}</span></div>
-    <details><summary>De ${p.exactRegels.length} regels zoals ze in Exact komen</summary>
-      <div class="tbwrap"><table class="tb"><thead><tr><th>Artikel</th><th>Omschrijving</th><th class="r">Aantal</th><th class="r">Prijs $</th><th class="r">Bedrag $</th><th>Kostendrager</th></tr></thead><tbody>
-      ${p.exactRegels.map(l => `<tr><td>${h(l.artikel)}</td><td>${h(l.omschrijving)}</td><td class="r num">${fNum(l.stuks)}</td><td class="r num">${fUsdUnit(l.prijs_usd)}</td><td class="r num">${fUsd(l.bedrag_usd)}</td><td>${h(l.kostendrager)}</td></tr>`).join('')}
-      </tbody></table></div></details>
-    <div class="exact-a">
-      <button type="button" class="btn btn-sm btn-line" data-act="exact-copy" data-id="${p.id}">${icon('copy')}Kopieer regels</button>
-      ${p.exact === 'in_exact' ? `<span class="chip ok">${icon('check')}Staat in Exact${p.exact_op ? ` sinds ${h(dayTime(p.exact_op))}` : ''}</span><button type="button" class="lnk small" data-act="exact-back" data-id="${p.id}">Terugzetten</button>`
-        : push ? `<button type="button" class="btn btn-sm btn-leaf" data-act="exact-zet-p" data-id="${p.id}"${ready ? '' : ' disabled'} title="${ready ? '' : p.verzonden_op ? 'Kijk eerst de twijfels na' : 'Wacht op het verzendbewijs'}">${icon('check')}Zet in ${kan.bron === 'demo' ? 'demo-Exact' : 'Exact'}</button><button type="button" class="lnk small" data-act="exact-in" data-id="${p.id}"${ready ? '' : ' disabled'}>met de hand gezet</button>`
-        : `<button type="button" class="btn btn-sm btn-leaf" data-act="exact-in" data-id="${p.id}"${ready ? '' : ' disabled'} title="${ready ? '' : p.verzonden_op ? 'Kijk eerst de twijfels na' : 'Wacht op het verzendbewijs'}">${icon('check')}Staat in Exact</button>
-           ${ready ? '' : `<span class="small faint">${p.verzonden_op ? 'Eerst de regels nakijken waar de desk over twijfelt.' : 'De inkooporder komt uit het verzendbewijs.'}</span>`}`}
-    </div>
-  </div>`;
-}
-
-export function docsRow(p, { add = true } = {}) {
-  return `<div class="docs">${p.docs.map(x => `<button type="button" class="doc" data-act="doc" data-p="${p.id}" data-d="${x.id}">${icon(x.bestand_id ? 'file' : 'mail')}<span><b>${h(x.titel || DOC[x.soort])}</b><small>${h(DOC[x.soort])} · ${h(dayTime(x.ontvangen))}${x.gelezen_door === 'ai' ? ' · gelezen door de desk' : ''}</small></span></button>`).join('')}
-    ${add ? `<button type="button" class="doc add" data-act="doc-add" data-p="${p.id}">${icon('upload')}<span><b>Papier toevoegen</b><small>pdf, foto of geplakte mail</small></span></button>` : ''}</div>`;
 }
 
 // the lines the desk doubts, with the two answers right there
@@ -203,23 +164,6 @@ export function partijActions(find) {
         onOk: async v => { await api(`/week/partijen/${p.id}`, { method: 'PATCH', body: { route: v.route, verwacht_op: iso(v.verwacht_op) } }); toast('Route opgeslagen.'); ctx.refresh(); },
       });
     },
-    'exact-copy': async el => {
-      const p = find(el.dataset.id);
-      await copy(['Artikel\tOmschrijving\tAantal\tPrijs USD\tBedrag USD\tKostendrager', ...p.exactRegels.map(l => [l.artikel, l.omschrijving, l.stuks, String(l.prijs_usd).replace('.', ','), String(l.bedrag_usd).replace('.', ','), l.kostendrager].join('\t'))].join('\n'));
-    },
-    'exact-in': (el, ctx) => dialog({
-      title: 'Staat in Exact', ok: 'Staat in Exact',
-      body: `${field('nummer', 'Nummer van de inkooporder in Exact (mag leeg)', '')}`,
-      onOk: async v => { await api(`/week/partijen/${el.dataset.id}/exact`, { method: 'POST', body: { nummer: v.nummer || null } }); toast('Inkooporder staat in Exact.'); ctx.refresh(); },
-    }),
-    'exact-zet-p': async (el, ctx) => {
-      el.disabled = true;
-      const r = await api('/week/exact/zet', { method: 'POST', body: { partijen: [Number(el.dataset.id)] } }).catch(x => { el.disabled = false; throw x; });
-      toast(r.gezet ? 'De inkooporder staat in Exact. Controle kijkt of het klopt.' : r.fouten[0]?.fout || 'Niet gelukt.');
-      ctx.refresh();
-    },
-    'exact-back': async (el, ctx) => { await api(`/week/partijen/${el.dataset.id}/exact`, { method: 'POST', body: { terug: true } }); toast('Teruggezet.'); ctx.refresh(); },
-    'melding-weg': async (el, ctx) => { await api(`/week/meldingen/${el.dataset.id}/opgelost`, { method: 'POST', body: {} }); toast('Melding op opgelost gezet.'); ctx.refresh(); },
   };
 }
 

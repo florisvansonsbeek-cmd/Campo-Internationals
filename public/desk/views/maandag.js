@@ -5,9 +5,11 @@
 // and changed in one place: one compact row per customer; every line with its number to change at once (− and +, or
 // typed); drag a line to the customer it belongs to, or to the loods; a click on the plant moves it without dragging,
 // a click on a customer's name moves his whole order; what is free in the loods folds out below. 4 the packing
-// slips and invoices (in euro, with the plant passports) as drafts in Outlook. 5 Exact: every entry as Exact holds it.
+// slips and invoices (in euro, with the plant passports): what each comes to, print them all, drafts in Outlook; one slip
+// opens on its own page. 5 Exact, the one place where anything goes into Exact: the purchase orders from the shipping
+// papers on (Friday), the invoices once the slips are made, every entry as Exact holds it.
 // The desk did the groundwork; Jan changes and moves. Nothing leaves the desk without him.
-import { api, h, icon, fNum, toast, dialog } from '../core.js';
+import { api, h, icon, fNum, toast, dialog, copy, field } from '../core.js';
 import { spark } from '../charts.js';
 import { weekNav, dLong, dayTime, fKoers } from '../wk.js';
 
@@ -33,14 +35,21 @@ function state(d, s) {
   const allIn = withLines.length > 0 && withLines.every(p => p.binnen_op);
   const slips = (s?.slips || []).filter(x => x.regels.length);
   const done = slips.filter(x => x.status === 'akkoord');
+  const x = forExact(d, s);
   return {
     koers: !!d.koers,
     binnen: allIn,
     // Jan says the hand-out is right (free boxes may stay in the loods; more than there is may not), or the slips are made
     verdelen: allIn && !ls.some(r => r.rest < 0) && (d.nagekeken || done.length > 0),
     pakbon: slips.length > 0 && done.length === slips.length,
-    exact: done.length > 0 && done.length === slips.length && done.every(x => x.pakbon.exact === 'in_exact'),
+    exact: x.all > 0 && done.length === slips.length && x.inn === x.all,
   };
+}
+// what goes into Exact this week: the approved invoices and the purchase orders whose shipping papers are in
+function forExact(d, s) {
+  const done = (s?.slips || []).filter(x => x.regels.length && x.status === 'akkoord');
+  const buys = d.partijen.filter(p => p.regels.length && p.docsIn);
+  return { done, buys, all: done.length + buys.length, inn: done.filter(x => x.pakbon.exact === 'in_exact').length + buys.filter(p => p.exact === 'in_exact').length };
 }
 
 // ---------------------------------------------------------------- 1 the rate
@@ -278,6 +287,8 @@ function inList(d) {
 }
 
 // ---------------------------------------------------------------- 4 packing slip and invoice, drafts in Outlook
+// The week's slips in one place: make them, what each comes to, print them all, put them in Outlook. A click on a
+// customer opens his slip on its own page (approve, the pdf, the mail, reopen).
 function slipsStep(d, s, st) {
   if (!s) return '<p class="empty">De pakbonnen laden…</p>';
   const list = s.slips.filter(x => x.regels.length);
@@ -286,24 +297,32 @@ function slipsStep(d, s, st) {
   const why = !d.koers ? 'Zet eerst de koers vast (stap 1).' : !st.binnen ? 'Vink eerst alle zendingen af als binnen (stap 2).' : wait[0]?.reden || '';
   const outlook = s.outlook && s.outlook.doel;
   const all = done.length === list.length;
+  const toOutlook = done.filter(x => x.concept && x.concept.status === 'concept');
   const how = outlook ? `De facturen staan als concept in Outlook${s.outlook.account ? ` (${h(s.outlook.account)})` : ''}; jij verstuurt ze.`
     : 'Outlook is nog niet gekoppeld: "Open in Outlook" zet elke factuur klaar als nieuwe mail met de pdf. Koppel Outlook bij <a href="#/koppelingen">Koppelingen</a>, dan staan ze allemaal tegelijk bij Concepten.';
+  // what the invoice itself still lacks
+  const co = s.bedrijf || {};
+  const fix = [co.pp_b_voorbeeld ? `Op het plantenpaspoort staat nog een voorbeeldnummer bij B (${h(co.pp_b)}).` : '', !co.iban ? 'Er staat nog geen IBAN op de factuur.' : ''].filter(Boolean);
+  const amount = x => (d.koers && x.totaal != null ? money(x.totaal) : '–');
   return `<div class="mk">
       ${all ? `<span class="chip ok">${icon('check')}${done.length === 1 ? 'De pakbon en factuur is gemaakt' : `Alle ${done.length} pakbonnen en facturen zijn gemaakt`}</span>`
         : `<button type="button" class="btn btn-leaf" data-act="maak"${ready.length ? '' : ' disabled'}>${icon('file')}${ready.length ? `Maak ${ready.length} ${ready.length === 1 ? 'pakbon en factuur' : 'pakbonnen en facturen'}` : 'Pakbonnen maken'}</button>`}
       <p class="small muted">${ready.length || done.length ? `In euro${d.koers ? ` (1 € = $ ${fKoers(d.koers)})` : ''}, met het plantenpaspoort per soort en batch. ${how}` : h(why)}</p>
     </div>
+    ${fix.length ? `<div class="warnbox wait">${icon('info')}<span>${fix.join(' ')} <a href="#/koppelingen?deel=pakbon">Invullen bij Koppelingen</a></span></div>` : ''}
     <ul class="mslips">${list.map(x => {
       const ok = x.status === 'akkoord', c = x.concept;
-      return `<li><a href="#/pakbon/${x.klant_id}?maandag=${d.maandag}"><b>${h(x.klant)}</b></a>
+      return `<li><a href="#/pakbon/${x.klant_id}?maandag=${d.maandag}"><b>${h(x.klant)}</b></a><span class="mslips-a num">${amount(x)}</span>
         <span class="mslips-s">${ok ? `<span class="chip ok">${icon('check')}${h(x.pakbon.nummer)}</span>${c && c.status === 'verstuurd' ? `<span class="chip ok">${icon('mail')}verstuurd</span>` : c && c.status === 'in_outlook' ? `<span class="chip brass">${icon('mail')}in Outlook</span>` : `<a class="chip dash" href="/api/week/pakbonnen/${x.pakbon.id}/eml">${icon('out')}Open in Outlook</a>`}`
           : x.status === 'klaar' ? '<span class="chip info">klaar</span>' : `<span class="chip wait" title="${h(x.reden || '')}">${icon('clock')}wacht</span>`}</span></li>`;
-    }).join('')}</ul>`;
+    }).join('')}</ul>
+    <div class="mslips-t"><span class="small">Samen <b>${fNum(sum(list, x => x.dozen))}</b> dozen · <b>${d.koers ? money(sum(list, x => x.totaal)) : '–'}</b> excl. btw</span>
+      <span class="acts-row">${done.length ? `<a class="btn btn-sm btn-line" href="/api/week/weken/${d.maandag}/pakbonnen.pdf" target="_blank" rel="noopener">${icon('file')}Alles printen</a>` : ''}${outlook && toOutlook.length ? `<button type="button" class="btn btn-sm btn-line" data-act="outlook-all">${icon('mail')}${toOutlook.length} in Outlook zetten</button>` : ''}</span></div>`;
 }
 
 // ---------------------------------------------------------------- 5 Exact: every entry as Exact holds it
 const XST = { ok: ['ok', 'Klopt'], verschil: ['bad', 'Verschil'], mist: ['bad', 'Mist in Exact'], open: ['wait', 'Nog niet in Exact'] };
-function entry(y, kind) {
+function entry(y, kind, src) {
   const [t, w] = XST[y.status] || ['info', y.status];
   const cur = y.valuta, code = kind === 'verkoop' ? y.debiteur : y.crediteur, who = kind === 'verkoop' ? y.klant : y.leverancier;
   const wrong = y.status === 'verschil' || y.status === 'mist';
@@ -324,42 +343,52 @@ function entry(y, kind) {
         ${kind === 'verkoop' ? `<tr><td colspan="4">Btw ${y.btw_pct ? `${y.btw_pct}%` : y.btw_soort === 'verlegd' ? 'verlegd (0%)' : '0%, uitvoer'}</td><td class="r num">${money(y.btw)}</td><td colspan="2"></td></tr>
         <tr class="xbt-t"><td colspan="4">Totaal</td><td class="r num">${money(y.totaal)}</td><td colspan="2"></td></tr>` : ''}
       </tfoot></table></div>
-      ${back(y, kind)}
+      ${back(y, kind)}${entryActs(y, kind, src)}
     </div></details></li>`;
 }
 function back(y, kind) {
   if (y.status === 'open') return `<p class="small muted xb-n">${icon('clock')}Nog niet in Exact. Zo zet de desk hem erin, na jouw klik.</p>`;
-  if (y.status === 'mist') return `<p class="small xb-n t-bad">${icon('warn')}De desk zegt "in Exact", maar Exact heeft hem niet. Zoek hem op in Exact, of zet hem er opnieuw in.</p>`;
+  if (y.status === 'mist') return `<p class="small xb-n t-bad">${icon('warn')}De desk zegt "in Exact", maar Exact heeft hem niet. Zoek hem op in Exact, of zet hem terug en daarna opnieuw erin.</p>`;
   const kd = (y.exact?.regels || []).filter(r => r.kostendrager).map(r => `${h(r.kostendrager)} ${money(r.bedrag, y.valuta)}`).join(' · ');
   return `<div class="xb-back"><p class="small"><b>Teruggelezen uit Exact:</b> boekstuk ${h(y.exact?.nummer || '–')}, ${money(y.exact?.bedrag, y.valuta)}${kd ? `; per kostendrager ${kd}` : ''}.</p>
     ${y.verschillen.length ? `<ul class="xd">${y.verschillen.map(v => `<li>${h(v)}</li>`).join('')}</ul>` : `<p class="okline small">${icon('check')}Klopt met de desk: bedrag, ${kind === 'verkoop' ? 'debiteur, btw, ' : 'crediteur, '}kostendragers en datum.</p>`}</div>`;
 }
+// by hand, one entry at a time: copy its lines for Exact, say it is in, or take that back (when Exact does not have it,
+// or there is no Exact to read back from)
+function entryActs(y, kind, src) {
+  const k = `data-kind="${kind}" data-id="${y.id}"`, a = [];
+  if (y.status === 'open' || y.status === 'mist') a.push(`<button type="button" class="btn btn-sm btn-ghost" data-act="x-copy" ${k}>${icon('copy')}Kopieer regels</button>`);
+  if (y.status === 'open') a.push(`<button type="button" class="lnk small" data-act="x-hand" ${k}>Met de hand in Exact gezet</button>`);
+  else if (y.status === 'mist' || !src) a.push(`<button type="button" class="lnk small" data-act="x-terug" ${k}>Terugzetten: nog niet in Exact</button>`);
+  return a.length ? `<p class="xb-a">${a.join('')}</p>` : '';
+}
 function exactStep(d, s, x) {
-  const done = (s?.slips || []).filter(y => y.status === 'akkoord');
-  if (!done.length) return '<p class="empty">Eerst de pakbonnen en facturen (stap 4).</p>';
+  const { done, buys: shipped } = forExact(d, s);
+  if (!done.length && !shipped.length) return '<p class="empty">Nog niets voor Exact. De inkooporders komen met het verzendbewijs, de facturen bij stap 4.</p>';
   const open = done.filter(y => y.pakbon.exact !== 'in_exact');
   const buys = x ? x.inkoop.filter(y => y.status === 'open') : [];
   const ex = s?.exact || { kan: false };
   const where = ex.bron === 'demo' ? 'het demo-Exact' : 'Exact';
   const btns = [open.length ? `<button type="button" class="btn btn-leaf" data-act="exact-zet"${ex.kan ? '' : ' disabled'}>${icon('check')}Zet ${open.length} ${open.length === 1 ? 'factuur' : 'facturen'} in ${where}</button>` : '',
     buys.length ? `<button type="button" class="btn ${open.length ? 'btn-line' : 'btn-leaf'}" data-act="exact-zet-inkoop"${ex.kan ? '' : ' disabled'}>${icon('check')}Zet ${buys.length} ${buys.length === 1 ? 'inkooporder' : 'inkooporders'} in ${where}</button>` : ''].filter(Boolean);
-  const top = btns.length ? `<div class="mk"><div class="acts-row">${open.length ? '' : `<span class="chip ok">${icon('check')}De facturen van week ${d.week} staan in Exact</span>`}${btns.join('')}</div>
-      <p class="small muted">${ex.kan ? 'Elke regel met het batchnummer als kostendrager. Hieronder zie je per boeking hoe hij in Exact komt, en daarna wat Exact teruggeeft.' : h(ex.waarom || '')}</p></div>`
-    : `<p class="xw-all"><span class="chip ok">${icon('check')}Alles van week ${d.week} staat in Exact</span> <a class="lnk small" href="#/controle?deel=exact">Het hele jaar bij Controle</a></p>`;
-  if (!x) return `${top}<p class="empty">Het overzicht uit Exact laden…</p>`;
+  const later = done.length ? '' : ' De facturen komen erbij zodra de pakbonnen gemaakt zijn (stap 4).';
+  const top = btns.length ? `<div class="mk"><div class="acts-row">${done.length && !open.length ? `<span class="chip ok">${icon('check')}De facturen van week ${d.week} staan in Exact</span>` : ''}${btns.join('')}</div>
+      <p class="small muted">${ex.kan ? `Elke regel met het batchnummer als kostendrager. Hieronder zie je per boeking hoe hij in Exact komt, en daarna wat Exact teruggeeft.${later}` : `${h(ex.waarom || '')}${later}`}</p></div>`
+    : `<p class="xw-all"><span class="chip ok">${icon('check')}${done.length ? `Alles van week ${d.week} staat in Exact` : `De inkooporders van week ${d.week} staan in Exact`}</span> <a class="lnk small" href="#/controle?deel=exact">Het hele jaar bij Controle</a>${later ? `<span class="small muted">${later}</span>` : ''}</p>`;
+  if (!x) return `${btns.length ? top : ''}<p class="empty">Het overzicht uit Exact laden…</p>`;
   const src = x.bron === 'demo' ? `${icon('info')}Exact is nog niet gekoppeld. Dit is het demo-Exact: het doet na hoe Exact eruit zou zien. Koppel Exact bij <a href="#/koppelingen">Koppelingen</a>.`
     : x.bron === 'api' ? `${icon('check')}Teruggelezen uit Exact Online${x.gelezen?.op ? `, ${h(dayTime(x.gelezen.op))}` : ''}. Opnieuw lezen kan bij <a href="#/controle?deel=exact">Controle</a>.`
       : x.bron === 'import' ? `${icon('info')}Vergeleken met de export uit Exact die bij <a href="#/controle?deel=exact">Controle</a> is ingelezen.` : `${icon('info')}Nog geen Exact om mee te vergelijken.`;
   const sm = x.samen || {};
   const facts = [['ok', 'klopt', 'kloppen'], ['verschil', 'verschil', 'verschillen'], ['mist', 'mist in Exact', 'missen in Exact'], ['open', 'nog niet in Exact', 'nog niet in Exact']].filter(([k]) => sm[k]).map(([k, one, more]) => `<span class="chip ${XST[k][0]}">${fNum(sm[k])} ${sm[k] === 1 ? one : more}</span>`).join('');
-  const sec = (title, list, kind) => (list.length ? `<h3 class="h3s">${title}</h3><ul class="xw">${list.map(y => entry(y, kind)).join('')}</ul>` : '');
+  const sec = (title, list, kind) => (list.length ? `<h3 class="h3s">${title}</h3><ul class="xw">${list.map(y => entry(y, kind, x.bron)).join('')}</ul>` : '');
   return `${top}
     <div class="xw-top"><p class="small muted xw-src">${src}</p>${facts ? `<p class="xw-sum">${facts}</p>` : ''}</div>
     ${sec(`Facturen van week ${d.week}`, x.facturen, 'verkoop')}
     ${sec(`Inkooporders van week ${d.week}`, x.inkoop, 'inkoop')}
-    <p class="acts-row"><a class="btn btn-line" href="/api/week/weken/${d.maandag}/exact.xlsx">${icon('db')}Excel voor Exact</a>
-      ${open.length && !ex.kan ? `<button type="button" class="btn btn-ghost" data-act="exact-all">${icon('check')}Met de hand in Exact gezet</button>` : ''}</p>
-    <p class="small faint">De Excel heeft één regel per factuurregel, in euro: plantensoort, grootte, hoeveelheid, prijs per eenheid, plantenpaspoortnummer, klant en nog eens het plantenpaspoortnummer als kostendrager.</p>`;
+    ${done.length ? `<p class="acts-row"><a class="btn btn-line" href="/api/week/weken/${d.maandag}/exact.xlsx">${icon('db')}Excel voor Exact</a>
+      ${open.length && !ex.kan ? `<button type="button" class="btn btn-ghost" data-act="exact-all">${icon('check')}Facturen met de hand in Exact gezet</button>` : ''}</p>
+    <p class="small faint">De Excel heeft één regel per factuurregel, in euro: plantensoort, grootte, hoeveelheid, prijs per eenheid, plantenpaspoortnummer, klant en nog eens het plantenpaspoortnummer als kostendrager.</p>` : ''}`;
 }
 
 function summary(key, d, s) {
@@ -371,7 +400,7 @@ function summary(key, d, s) {
     binnen: ps.length ? `${inn} van ${ps.length} binnen` : 'geen zendingen',
     verdelen: [`${batches(d).length} ${batches(d).length === 1 ? 'batch' : 'batches'}`, d.eruit.length ? `${d.eruit.length} eruit` : '', ls.some(r => r.rest < 0) ? 'te veel verdeeld' : free ? `${fNum(free)} vrij in de loods` : 'netto nul'].filter(Boolean).join(' · '),
     pakbon: list.length ? `${done.length} van ${list.length} gemaakt` : '–',
-    exact: done.length ? `${done.filter(x => x.pakbon.exact === 'in_exact').length} van ${done.length} in Exact` : '–',
+    exact: (x => (x.all ? `${x.inn} van ${x.all} in Exact` : '–'))(forExact(d, s)),
   }[key];
 }
 
@@ -386,7 +415,7 @@ export async function render(params, query) {
   const want = query.get('deel');
   const openKey = k => !closed.has(k) && (k === up || opened.has(k) || (want && (ALIAS[want] || want) === k));
   // the overview from Exact only when that step is open: it reads the whole year
-  exactOf = openKey('exact') && (s?.slips || []).some(x => x.status === 'akkoord') ? await api(`/week/maandag/exact?maandag=${d.maandag}`).catch(() => null) : null;
+  exactOf = openKey('exact') && forExact(d, s).all ? await api(`/week/maandag/exact?maandag=${d.maandag}`).catch(() => null) : null;
   const body = { koers: () => rate(d), binnen: () => arrivals(d), verdelen: () => board(d), pakbon: () => slipsStep(d, s, st), exact: () => exactStep(d, s, exactOf) };
   const early = d.vandaag < d.maandag;
   return `<div class="page wk monday">
@@ -403,6 +432,8 @@ export async function render(params, query) {
     ${hallList(d)}${inList(d)}
   </div>`;
 }
+
+const entryOf = el => ((el.dataset.kind === 'verkoop' ? exactOf?.facturen : exactOf?.inkoop) || []).find(y => y.id === Number(el.dataset.id));
 
 // ---------------------------------------------------------------- moving boxes: dragging, the move dialog, − and +
 const move = body => api('/week/verdeling/verplaats', { method: 'POST', body });
@@ -794,6 +825,40 @@ export const actions = {
         ctx.refresh();
       },
     });
+  },
+  'outlook-all': async (el, ctx) => {
+    el.disabled = true;
+    const r = await api('/week/pakbonnen/outlook', { method: 'POST', body: { maandag: last.maandag } }).catch(x => { el.disabled = false; throw x; });
+    opened.add('pakbon');
+    toast(`${r.gezet} in Outlook gezet.${r.fouten.length ? ` ${r.fouten[0]}` : ''}`);
+    ctx.refresh();
+  },
+  'x-copy': el => {
+    const y = entryOf(el), verkoop = el.dataset.kind === 'verkoop';
+    if (!y) return;
+    const cur = verkoop ? 'EUR' : 'USD', nl = v => String(v ?? '').replace('.', ',');
+    return copy([verkoop ? `Klant\t${y.klant}\t${y.debiteur || ''}` : `Leverancier\t${y.leverancier}\t${y.crediteur || ''}`, `${verkoop ? 'Factuur' : 'Batch'}\t${y.nummer}\t${y.datum || ''}`,
+      `Omschrijving\tAantal\tPrijs ${cur}\tBedrag ${cur}\tKostendrager`, ...y.regels.map(l => [l.omschrijving, l.stuks, nl(l.prijs), nl(l.bedrag), l.kostendrager].join('\t'))].join('\n'));
+  },
+  'x-hand': (el, ctx) => {
+    const y = entryOf(el), verkoop = el.dataset.kind === 'verkoop';
+    if (!y) return;
+    dialog({
+      title: `${verkoop ? y.nummer : `Batch ${y.nummer}`} staat in Exact`, ok: 'Staat in Exact',
+      body: field('nummer', `Nummer van de ${verkoop ? 'factuur' : 'inkooporder'} in Exact (mag leeg)`, ''),
+      onOk: async v => {
+        if (verkoop) await api('/week/pakbonnen/exact', { method: 'POST', body: { ids: [y.id], nummer: v.nummer || null } });
+        else await api(`/week/partijen/${y.id}/exact`, { method: 'POST', body: { nummer: v.nummer || null } });
+        opened.add('exact'); toast('Genoteerd: staat in Exact.'); ctx.refresh();
+      },
+    });
+  },
+  'x-terug': async (el, ctx) => {
+    const y = entryOf(el);
+    if (!y) return;
+    if (el.dataset.kind === 'verkoop') await api('/week/pakbonnen/exact', { method: 'POST', body: { ids: [y.id], terug: true } });
+    else await api(`/week/partijen/${y.id}/exact`, { method: 'POST', body: { terug: true } });
+    opened.add('exact'); toast('Teruggezet: staat weer als nog niet in Exact.'); ctx.refresh();
   },
   'exact-all': (el, ctx) => {
     const ids = slipsOf.slips.filter(x => x.status === 'akkoord' && x.pakbon.exact !== 'in_exact').map(x => x.pakbon.id);

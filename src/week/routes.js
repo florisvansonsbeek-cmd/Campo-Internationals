@@ -140,7 +140,7 @@ week.get('/inkoop', wrap(async (req, res) => {
     maandag: m, week: d.week, jaar: d.jaar, vandaag: today(), dagen: { bevestiging: addDays(m, -4), verzonden: addDays(m, -3) }, geteld: d.counted,
     partijen: d.partijen.map(p => ({ ...partijJson(p, m), risico: riskJson(risk.per.get(p.id)), stroom: flow.partijen.find(x => x.partij_id === p.id) || null })),
     stroom: flow.week, klanten: customerStreams(d), regios: await rows('SELECT code, naam, land, nummer FROM regios ORDER BY nummer NULLS LAST, code'),
-    koers: d.koers, bronnen: risk.bronnen, plekken: PLEKKEN, exactKan: await exactCan(),
+    koers: d.koers, bronnen: risk.bronnen, plekken: PLEKKEN,
     afwijkingen: dev,
     vorige: prev.partijen.filter(p => p.exact === 'open' && p.stage !== 'gepland').map(p => ({ id: p.id, nummer: p.nummer, leverancier: p.leverancier, maandag: prev.maandag, week: prev.week })),
   });
@@ -285,7 +285,7 @@ week.get('/maandag', wrap(async (req, res) => {
     gevraagd: Object.fromEntries([...groupBy(d.orders, o => o.klant_id)].map(([k, os]) => [k, sum(os, o => o.dozen)])),
     vraag: Object.fromEntries(asked),     // "klant:product" → dozen he asked for this week
     eruit: outIds.map(({ k, os }) => ({ klant_id: k, klant: d.K.get(k)?.naam || '?', plaats: d.K.get(k)?.plaats || '', gevraagd: sum(os, o => o.dozen) })),
-    partijen: d.partijen.map(p => ({ id: p.id, nummer: p.nummer, regio: p.regio, leverancier: p.leverancier, plaats: p.lev_plaats, binnen_op: p.binnen_op, stage: p.stage, docsIn: passed(p.verzonden_op), akkoord: usedBy.get(p.id) || [],
+    partijen: d.partijen.map(p => ({ id: p.id, nummer: p.nummer, regio: p.regio, leverancier: p.leverancier, plaats: p.lev_plaats, binnen_op: p.binnen_op, stage: p.stage, docsIn: passed(p.verzonden_op), exact: p.exact, akkoord: usedBy.get(p.id) || [],
       regels: p.regels.map(r => ({ id: r.id, product_id: r.product_id, product: r.product, maat: r.maat, soort: r.soort, per_doos: r.per_doos, besteld: r.besteld, bevestigd: r.bevestigd, verzonden: r.verzonden, geteld: r.geteld, uitval: r.uitval,
         dozen: r.dozen, basis: r.basis, avail: r.avail, gegeven: r.gegeven, rest: r.rest, verdeling: r.verdeling.filter(v => v.dozen > 0 || v.door !== 'desk') })) })),
     tekort, nietIn, over, klanten: [...perKlant.values()].sort((a, b) => a.klant.localeCompare(b.klant, 'nl')),
@@ -403,7 +403,7 @@ week.get('/pakbonnen/klant/:klant', wrap(async (req, res) => {
   const co = await company();
   if (s.pakbon && s.pakbon.status === 'akkoord') {
     const doc = await slipDoc(s.pakbon.id);
-    return res.json({ ...doc, L: undefined, ppLocal: doc.L.ppLocal, status: s.status, gewijzigd: s.gewijzigd, pakbon: s.pakbon, concept: s.concept, email: s.email, klant_id: kid, live: false, outlook: await outlookState(), exactKan: await exactCan() });
+    return res.json({ ...doc, L: undefined, ppLocal: doc.L.ppLocal, status: s.status, gewijzigd: s.gewijzigd, pakbon: s.pakbon, concept: s.concept, email: s.email, klant_id: kid, live: false, outlook: await outlookState() });
   }
   const k = d.K.get(kid);
   const pass = new Map();

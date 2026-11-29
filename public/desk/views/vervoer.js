@@ -1,13 +1,13 @@
-// Vervoer, a part of Bestellen en relaties: what could stop the plants on their way to Nootdorp. This week's shipments
-// with their light, the route airports for the coming week (the weather of MET Norway on the day itself), tropical storms
-// near Central America and the Caribbean (National Hurricane Center), Jan's own notices, the busy cargo weeks of the
-// calendar and how punctual every supplier was. Only airport coordinates leave the desk.
+// Vervoer, a part of Bestellen en relaties: what could stop the plants on their way to Nootdorp. The route airports for
+// the coming week (the weather of MET Norway on the day itself), tropical storms near Central America and the Caribbean
+// (National Hurricane Center), Jan's own notices (the one place to make and solve them) and the busy cargo weeks of the
+// calendar. Each shipment with its light is on the Overzicht; how punctual a supplier is, on his own page. Only airport
+// coordinates leave the desk.
 import { api, h, icon, toast } from '../core.js';
 import { dShort, dayTime } from '../wk.js';
 import { noticeDialog } from '../partij.js';
 
 let V = null;
-const LIGHT = { rood: ['bad', 'In gevaar'], oranje: ['wait', 'Let op'], groen: ['ok', 'Op schema'], binnen: ['in', 'Binnen'] };
 const ERN = { probleem: 'bad', let_op: 'wait', ok: 'ok', info: 'info' };
 const DD = new Intl.DateTimeFormat('nl-NL', { weekday: 'short', day: 'numeric' });
 const dd = s => DD.format(new Date(`${s}T12:00:00`)).replace('.', '');
@@ -29,18 +29,11 @@ export async function render() {
   V = await api('/week/vervoer');
   const v = V;
   const bad = v.zendingen.filter(z => z.licht === 'rood').length, wait = v.zendingen.filter(z => z.licht === 'oranje').length;
-  return `<div class="part-h"><div><h2>Vervoer</h2><p>Wat de planten op weg naar Nootdorp kan tegenhouden: het weer op elke luchthaven, stormen, stakingen en drukke vrachtweken. Een melding telt meteen mee in het licht van elke zending die over die plek komt.</p></div>
+  return `<div class="part-h"><div><h2>Vervoer</h2><p>Wat de planten op weg naar Nootdorp kan tegenhouden: het weer op elke luchthaven, stormen, stakingen en drukke vrachtweken. Een melding telt meteen mee in het licht van elke zending die over die plek komt.</p>
+      <p class="small">Week ${v.week}: ${bad ? `${bad} in gevaar` : wait ? `${wait} let op` : v.zendingen.length ? 'alles op schema' : 'nog niets besteld'}. <a href="#/inkoop?maandag=${v.maandag}">Elke zending met zijn licht staat op het Overzicht</a>.</p></div>
       <div class="acts"><button type="button" class="btn btn-line" data-act="v-melding">${icon('plus')}Melding over de route</button></div></div>
     <div class="grid2">
-      <div class="stack">
-        <section class="panel"><header><h2>Week ${v.week}</h2><span class="sub">${bad ? `${bad} in gevaar` : wait ? `${wait} let op` : 'alles op schema'}</span></header>
-          <ul class="vz">${v.zendingen.map(z => { const [t, w] = LIGHT[z.licht] || ['none', 'Nog niet besteld']; return `<li class="t-${t}">
-            <span class="vz-l" aria-hidden="true"></span>
-            <a class="vz-n" href="#/inkoop?maandag=${v.maandag}&p=${z.id}"><b>${h(z.leverancier)}</b><small>${h(z.nummer)} · ${h(z.route.join(' → '))} → Nootdorp</small></a>
-            <span class="vz-s"><span class="st t-${t}"><i aria-hidden="true"></i>${w}</span>${z.aankomst ? `<small>loods ${h(z.aankomst)}</small>` : ''}</span>
-            ${z.licht === 'rood' || z.licht === 'oranje' ? `<p class="vz-w">${h(z.kop)}</p>` : ''}</li>`; }).join('') || '<li class="empty">Deze week is nog niets besteld.</li>'}</ul></section>
-        ${grid(v)}
-      </div>
+      <div class="stack">${grid(v)}</div>
       <aside class="stack">
         <section class="panel"><header><h2>Meldingen</h2><span class="sub">van jou, of van een leverancier</span></header>
           <ul class="vm">${v.meldingen.map(m => `<li class="t-${ERN[m.ernst] || 'wait'}"><div><b>${h(m.titel)}</b><small>${h([m.plek, m.tot ? `tot ${dayTime(m.tot)}` : 'tot het opgelost is', m.vertraging_uren ? `${m.vertraging_uren} uur later` : ''].filter(Boolean).join(' · '))}${m.bron === 'demo' ? ' · voorbeeld' : ''}</small>${m.tekst ? `<p class="small muted">${h(m.tekst)}</p>` : ''}</div>
@@ -51,9 +44,6 @@ export async function render() {
               : '<p class="small">Geen tropische storm actief.</p>'}</div></section>
         <section class="panel"><header><h2>Drukke vrachtweken</h2><span class="sub">de komende tien weken</span></header><div class="body">
           ${v.kalender.length ? `<ul class="vm">${v.kalender.map(k => `<li class="t-wait"><div><b>${h(dShort(k.van))}${k.tot ? ` tot ${h(dShort(k.tot))}` : ''}</b><p class="small muted">${h(k.tekst)}</p></div></li>`).join('')}</ul>` : '<p class="small">Geen feestdagen of bloemenpieken in zicht.</p>'}</div></section>
-        <section class="panel"><header><h2>Op tijd</h2><span class="sub">laatste dertien zendingen per leverancier</span></header>
-          <table class="tb"><tbody>${v.leveranciers.map(l => `<tr><td><a href="#/leverancier/${l.id}">${h(l.naam)}</a><small class="faint" style="display:block">${h(l.route.join(' → '))}</small></td>
-            <td class="r">${l.n ? (l.laat ? `<span class="chip ${l.laat >= 3 ? 'wait' : 'dash'}">${l.laat} van ${l.n} te laat</span>` : `<span class="chip ok">${icon('check')}${l.n} van ${l.n} op tijd</span>`) : '<span class="faint">–</span>'}</td></tr>`).join('')}</tbody></table></section>
       </aside>
     </div>`;
 }
