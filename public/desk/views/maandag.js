@@ -5,10 +5,12 @@
 // and changed in one place: one compact row per customer; every line with its number to change at once (− and +, or
 // typed) and a small tag for the supplier it comes from; drag a line to another customer or to the loods (and say how
 // many go), where it joins at the end; a click on the plant moves it without dragging, a click on a customer's name
-// moves his whole order; a customer and a plant can be added by hand; what is free in the loods folds out below. 4 the
-// packing slips and invoices (in euro, with the plant passports): what each comes to, every invoice folds open, print
-// them all, the passport stickers, drafts in Outlook. 5 Exact, the one place where anything goes into Exact: the
-// purchase orders from the shipping papers on (Friday), the invoices once the slips are made, every entry as Exact holds it.
+// moves his whole order; a customer and a plant (one Campo had before, or a new one) can be added by hand; what is free
+// in the loods folds out below. On top the arrows take Jan's steps back and do them again, and a lock keeps approved
+// slips as they are (open, a change reopens them without asking). 4 the packing slips and invoices (in euro, with the
+// plant passports): what each comes to, every invoice folds open, print them all, a passport sticker per invoice,
+// drafts in Outlook. 5 Exact, the one place where anything goes into Exact: the purchase orders from the shipping papers
+// on (Friday), the invoices once the slips are made, every entry as Exact holds it.
 // The desk did the groundwork; Jan changes and moves. Nothing leaves the desk without him.
 import { api, h, icon, fNum, toast, dialog, copy, field } from '../core.js';
 import { spark } from '../charts.js';
@@ -23,6 +25,16 @@ const ALIAS = { tellen: 'binnen', leggen: 'verdelen', check: 'verdelen', control
 const draft = new Map();                          // counts Jan changed and did not save yet: regel id → { g, u }
 const shipOpen = new Set();                       // shipments that are in, opened again to change a count
 const saveT = new Map();
+// The lock on top of Verdelen, per week: closed (as it starts) a customer whose slip is approved stays as he is; open,
+// Jan changes him like any other and his slip opens again, without being asked each time. A slip that was sent or is
+// in the real Exact never changes. A newly approved slip closes the lock again.
+const slot = new Map();
+let slotSeen = null;
+const softOf = d => new Set((d.akkoord || []).filter(k => !d.vastPakbon?.[k]?.hard));
+const hardOf = d => new Set((d.akkoord || []).filter(k => d.vastPakbon?.[k]?.hard));
+const isOpen = d => slot.get(d.maandag) === true;
+const frozen = d => new Set([...hardOf(d), ...(isOpen(d) ? [] : softOf(d))]);
+const heropenFor = (d, ks) => isOpen(d) && ks.some(k => k && softOf(d).has(k));
 
 const short = n => String(n || '').replace(/ (S\.A\.|B\.V\.|GmbH|Ltd)$/, '');
 const sum = (a, f) => a.reduce((t, x) => t + (Number(f(x)) || 0), 0);
@@ -185,9 +197,12 @@ function board(d) {
   const ls = lines(d);
   if (!ls.length) return '<p class="empty">Nog niets te verdelen.</p>';
   const allIn = d.partijen.filter(p => p.regels.length).every(p => p.binnen_op);
-  // only a slip that is in Exact or whose invoice was sent stays fixed; an approved one opens again when Jan changes it
-  const vp = d.vastPakbon || {};
-  const locked = new Set(d.akkoord.filter(k => vp[k]?.hard)), approved = new Set(d.akkoord.filter(k => !vp[k]?.hard));
+  // a slip that is in Exact or whose invoice was sent stays fixed; an approved one too while the lock is closed, and
+  // with the lock open it opens again when Jan changes that customer
+  const vp = d.vastPakbon || {}, open = isOpen(d), soft = softOf(d);
+  const locked = frozen(d), approved = open ? soft : new Set();
+  const lockWhy = k => (vp[k]?.hard === 'exact' ? 'Deze factuur staat al in Exact. Wijzigen kan hier niet meer.' : vp[k]?.hard ? 'Deze factuur is al verstuurd. Wijzigen kan hier niet meer.'
+    : 'De pakbon is akkoord en Verdelen staat op slot. Open het slot bovenaan om hem te wijzigen.');
   const out = new Set(d.eruit.map(x => x.klant_id));
   const plaats = new Map((d.alleKlanten || []).map(k => [k.id, k.plaats]));
   const over = ls.filter(r => r.rest > 0), too = ls.filter(r => r.rest < 0), free = sum(over, r => r.rest);
@@ -227,14 +242,14 @@ function board(d) {
     const gist = [...k.items.map(i => `<span class="nw"><b>${fNum(i.v.dozen)}</b> ${h(`${i.r.product} ${i.r.maat}`)}${tagHtml(tags, i.r.leverancier)}</span>`), ...k.mist.map(t => `<span class="nw t-wait">mist <b>${fNum(t.gevraagd - t.krijgt)}</b> ${h(t.product)}</span>`)].join(' · ') || '<span class="muted">nog niets</span>';
     const fold = !rowOpen.has(k.klant_id);
     const tot = `<span class="vr-t1"><b>${fNum(n)}</b> ${n === 1 ? 'doos' : 'dozen'}${asked !== n ? `, <span class="${n < asked ? 't-wait' : ''}">${asked ? `vroeg ${fNum(asked)}` : 'niet besteld'}</span>` : ''}</span>`;
-    const state = lock ? `<span class="t-ok">${vp[k.klant_id].hard === 'exact' ? 'in Exact' : 'factuur verstuurd'}</span>`
-      : approved.has(k.klant_id) ? '<span class="t-ok" title="Wijzig je hier iets, dan gaat de pakbon weer open.">pakbon akkoord</span>' : jan ? '<span class="vr-j">aangepast</span>' : '';
+    const state = lock ? (vp[k.klant_id]?.hard ? `<span class="t-ok">${vp[k.klant_id].hard === 'exact' ? 'in Exact' : 'factuur verstuurd'}</span>` : `<span class="t-ok vr-ak" title="${h(lockWhy(k.klant_id))}">${icon('lock')}pakbon akkoord</span>`)
+      : approved.has(k.klant_id) ? '<span class="t-ok" title="Het slot is open: wijzig je hier iets, dan gaat de pakbon weer open.">pakbon akkoord</span>' : jan ? '<span class="vr-j">aangepast</span>' : '';
     const sub = [plaats.get(k.klant_id) ? h(plaats.get(k.klant_id)) : '', tot, state].filter(Boolean).join(' · ');
     const acts = lock ? '' : `${k.items.length ? `<button type="button" data-act="order" data-k="${k.klant_id}">Bestelling verplaatsen…</button>` : ''}<button type="button" data-act="plant-erbij" data-k="${k.klant_id}">Plant toevoegen…</button>${jan && !approved.has(k.klant_id) ? `<button type="button" data-act="reset" data-k="${k.klant_id}">Terug naar het voorstel</button>` : ''}${approved.has(k.klant_id) ? `<a href="#/pakbon/${k.klant_id}?maandag=${d.maandag}">Pakbon bekijken</a>` : ''}${k.items.length ? `<button type="button" class="danger" data-act="eruit" data-k="${k.klant_id}" data-n="${h(k.klant)}">Eruit deze week</button>` : extra.has(k.klant_id) && !k.mist.length ? `<button type="button" class="danger" data-act="klant-weg" data-k="${k.klant_id}">Uit de lijst</button>` : ''}`;
     // his name opens his order: all of it (or some lines) to another customer or the loods in one go
-    const nm = lock ? `<a class="vr-nm" href="#/pakbon/${k.klant_id}?maandag=${d.maandag}" title="${vp[k.klant_id].hard === 'exact' ? 'Deze factuur staat al in Exact.' : 'Deze factuur is al verstuurd.'} Wijzigen kan hier niet meer.">${h(k.klant)}</a>`
+    const nm = lock ? `<a class="vr-nm" href="#/pakbon/${k.klant_id}?maandag=${d.maandag}" title="${h(lockWhy(k.klant_id))}">${h(k.klant)}</a>`
       : k.items.length ? `<button type="button" class="vr-nm" data-act="order" data-k="${k.klant_id}" title="${h(`Bestelling van ${k.klant}: verplaatsen naar een andere klant of de loods`)}">${h(k.klant)}</button>` : `<b>${h(k.klant)}</b>`;
-    const menu = lock ? `<a class="vr-lk" href="#/pakbon/${k.klant_id}?maandag=${d.maandag}" title="${vp[k.klant_id].hard === 'exact' ? 'Deze factuur staat al in Exact.' : 'Deze factuur is al verstuurd.'}" aria-label="${h(`Pakbon van ${k.klant}`)}">${icon('file')}</a>`
+    const menu = lock ? `<a class="vr-lk" href="#/pakbon/${k.klant_id}?maandag=${d.maandag}" title="${h(lockWhy(k.klant_id))}" aria-label="${h(`Pakbon van ${k.klant}`)}">${icon('file')}</a>`
       : acts ? `<details class="vr-m"><summary title="Meer" aria-label="${h(`Meer voor ${k.klant}`)}">${icon('more')}</summary><div class="vr-mm">${acts}</div></details>` : '';
     return `<article class="vr${lock ? ' is-locked' : ''}${approved.has(k.klant_id) ? ' is-akkoord' : ''}${k.items.length ? '' : ' is-empty'}${fold ? ' is-fold' : ''}" data-drop="klant" data-k="${k.klant_id}" data-name="${h(k.klant)}">
       <div class="vr-k">${nm}${sub ? `<small>${sub}</small>` : ''}</div>
@@ -244,7 +259,7 @@ function board(d) {
   };
   const sug = new Map((d.over || []).map(o => [o.regel_id, o.suggesties || []]));
   const freeLine = r => {
-    const s = (sug.get(r.id) || [])[0], what = `${r.product} ${r.maat}`;
+    const s = (sug.get(r.id) || []).find(x => !locked.has(x.klant_id)), what = `${r.product} ${r.maat}`;
     return `<li class="cl is-free" data-chip data-r="${r.id}" data-k="" data-n="${r.rest}" data-what="${h(what)}">
       <span class="grip" aria-hidden="true">${icon('grip')}</span><button type="button" class="cl-b" data-act="mv" data-r="${r.id}" data-k="" data-n="${r.rest}" data-what="${h(what)}" title="Kies zelf naar wie en hoeveel"><b class="cl-n">${fNum(r.rest)}</b><span class="cl-p">${h(r.product)} <span class="nw">${h(r.maat)}</span></span></button>
       <small class="cl-s">${tagHtml(tags, r.leverancier)}${h(short(r.leverancier))} · ${h(r.nummer)}${r.door ? ' · door jou toegevoegd' : ''}</small>
@@ -256,7 +271,18 @@ function board(d) {
       <summary><span class="ld-i">${icon('stock')}</span><b>Vrij in de loods</b><span class="ld-n${free ? ' t-wait' : ''}">${fNum(free)} ${free === 1 ? 'doos' : 'dozen'}</span><small>${free ? 'klap uit om te zien wat er staat · ' : ''}sleep een regel hierheen om hem vrij te houden</small><span class="ld-c" aria-hidden="true">${icon('back')}</span></summary>
       ${free ? `<ul class="ld-l">${over.map(freeLine).join('')}</ul>` : '<p class="small muted ld-e">Niets vrij: elke doos heeft een klant.</p>'}
     </details>`;
-  return `<div class="nz ${head[0]}">${icon(head[1])}<div><p><b>${h(head[2])}</b></p>${allIn ? '' : '<p class="nz-sub">Nog niet alles is binnen: dit is volgens de papieren, tot alle zendingen zijn afgevinkt.</p>'}</div></div>
+  // on top: the arrows (back and again, the steps Jan took here) and, once slips are approved, the lock
+  const stp = d.stappen || {}, back = stp.terug, again = stp.vooruit;
+  const tools = `<div class="vd-top">
+      <span class="vd-hist" role="group" aria-label="Je stappen in Verdelen">
+        <button type="button" class="vd-ic" data-act="terug"${back ? '' : ' disabled'} title="${h(back ? `Terug: ${back.wat} (${dayTime(back.op)}). Sneltoets Ctrl+Z.` : 'Nog niets om terug te zetten.')}" aria-label="${h(back ? `Stap terug: ${back.wat}` : 'Stap terug')}">${icon('undo')}</button>
+        <button type="button" class="vd-ic" data-act="vooruit"${again ? '' : ' disabled'} title="${h(again ? `Opnieuw: ${again.wat}. Sneltoets Ctrl+Shift+Z.` : 'Niets om opnieuw te doen.')}" aria-label="${h(again ? `Opnieuw: ${again.wat}` : 'Opnieuw')}">${icon('redo')}</button>
+      </span>
+      ${soft.size ? `<button type="button" class="vd-slot${open ? ' is-open' : ''}" data-act="slot" aria-pressed="${open}" title="${open ? 'Op slot doen: pakbonnen die akkoord zijn, blijven dan zoals ze zijn.' : 'Openen: dan wijzig je ook klanten met een pakbon die akkoord is, zonder dat de desk het telkens vraagt.'}">${icon(open ? 'unlock' : 'lock')}<b>${open ? 'Open' : 'Op slot'}</b></button>
+      <span class="vd-slot-t small muted">${open ? 'Wijzig je een klant met een pakbon die akkoord is, dan gaat die pakbon weer open. Maak hem daarna opnieuw bij stap 4.'
+        : `${fNum(soft.size)} ${soft.size === 1 ? 'pakbon is akkoord en blijft zoals hij is' : 'pakbonnen zijn akkoord en blijven zoals ze zijn'}. Open het slot om ${soft.size === 1 ? 'hem' : 'ze'} toch te wijzigen.`}</span>` : ''}
+    </div>`;
+  return `${tools}<div class="nz ${head[0]}">${icon(head[1])}<div><p><b>${h(head[2])}</b></p>${allIn ? '' : '<p class="nz-sub">Nog niet alles is binnen: dit is volgens de papieren, tot alle zendingen zijn afgevinkt.</p>'}</div></div>
     <div class="vd-bar"><p class="small muted"><span class="vd-g">${icon('grip')}</span><span class="vd-h1">Pas een aantal meteen aan met − en +, of typ het. Sleep een plant naar een andere klant of naar de loods en kies hoeveel; hij komt achteraan. Klik op de naam van een klant voor zijn hele bestelling.</span><span class="vd-h2">Tik op een klant voor zijn regels: − en + voor het aantal, sleep aan ${icon('grip')} naar een andere klant of de loods en kies hoeveel, of tik op de plant om hem te verplaatsen.</span></p>
       <span class="vd-a"><button type="button" class="btn btn-sm btn-line" data-act="plant-erbij">${icon('plus')}Plant toevoegen</button><button type="button" class="btn btn-sm btn-line" data-act="print">${icon('file')}Lijst printen voor de hal</button>${anyJan ? '<button type="button" class="btn btn-sm btn-ghost" data-act="reset-all">Alles terug naar het voorstel</button>' : ''}</span></div>
     ${tags.size ? `<p class="vd-leg">${[...tags].map(([n, t]) => { const xs = ls.filter(r => r.leverancier === n), nr = [...new Set(xs.map(r => r.nummer))]; return `<span><i class="sp sp${t.kleur}">${h(t.tag)}</i>${h(t.naam)} <small>${h(nr.join(', '))} ${h(regioName(d, xs[0].regio))} · ${fNum(sum(xs, x => x.avail))} dozen</small></span>`; }).join('')}</p>` : ''}
@@ -307,8 +333,8 @@ function inList(d) {
 }
 
 // ---------------------------------------------------------------- 4 packing slip and invoice, drafts in Outlook
-// The week's slips in one place: make them, what each comes to, print them all with the passport stickers, put them in
-// Outlook. A click on a customer folds his invoice open; his own page (approve him alone, the pdf, the mail, reopen) is
+// The week's slips in one place: make them, what each comes to, print them all with a passport sticker per invoice, put
+// them in Outlook. A click on a customer folds his invoice open; his own page (approve him alone, the pdf, the mail, reopen) is
 // one click further.
 function slipsStep(d, s, st) {
   if (!s) return '<p class="empty">De pakbonnen laden…</p>';
@@ -339,7 +365,7 @@ function slipsStep(d, s, st) {
         ${open ? `<div class="mslips-x">${paper ? `${slipPaper(paper)}<p class="mslips-f"><a class="btn btn-sm btn-line" href="#/pakbon/${x.klant_id}?maandag=${d.maandag}">${icon('file')}Pakbon openen</a><span class="small muted">Daar: akkoord voor alleen deze klant, de pdf, de mail en heropenen.</span></p>` : '<p class="empty">De factuur laden…</p>'}</div>` : ''}</li>`;
     }).join('')}</ul>
     <div class="mslips-t"><span class="small">Samen <b>${fNum(sum(list, x => x.dozen))}</b> dozen · <b>${d.koers ? money(sum(list, x => x.totaal)) : '–'}</b> excl. btw</span>
-      <span class="acts-row">${done.length ? `<a class="btn btn-sm btn-line" href="/api/week/weken/${d.maandag}/pakbonnen.pdf" target="_blank" rel="noopener">${icon('file')}Alles printen</a><a class="btn btn-sm btn-line" href="/api/week/weken/${d.maandag}/paspoorten.pdf" target="_blank" rel="noopener" title="Eén sticker per doos (100 × 50 mm) met het plantenpaspoort, voor alle pakbonnen die akkoord zijn. Nu als pdf voor de printer; later rechtstreeks naar de stickerprinter.">${icon('tag')}Stickers plantenpaspoort</a>` : ''}${outlook && toOutlook.length ? `<button type="button" class="btn btn-sm btn-line" data-act="outlook-all">${icon('mail')}${toOutlook.length} in Outlook zetten</button>` : ''}</span></div>`;
+      <span class="acts-row">${done.length ? `<a class="btn btn-sm btn-line" href="/api/week/weken/${d.maandag}/pakbonnen.pdf" target="_blank" rel="noopener">${icon('file')}Alles printen</a><a class="btn btn-sm btn-line" href="/api/week/weken/${d.maandag}/paspoorten.pdf" target="_blank" rel="noopener" title="Eén sticker per factuur (100 × 50 mm) met het plantenpaspoort van alles op die factuur, voor alle pakbonnen die akkoord zijn. Nu als pdf voor de printer; later rechtstreeks naar de stickerprinter.">${icon('tag')}Stickers plantenpaspoort</a>` : ''}${outlook && toOutlook.length ? `<button type="button" class="btn btn-sm btn-line" data-act="outlook-all">${icon('mail')}${toOutlook.length} in Outlook zetten</button>` : ''}</span></div>`;
 }
 
 // ---------------------------------------------------------------- 5 Exact: every entry as Exact holds it
@@ -432,6 +458,10 @@ export async function render(params, query) {
   const s = await api(`/week/pakbonnen?maandag=${d.maandag}`).catch(() => null);
   if (draftWeek !== d.maandag) { draft.clear(); shipOpen.clear(); draftWeek = d.maandag; }
   last = d; slipsOf = s;
+  // a slip approved since the last look closes the lock again
+  const nAk = (d.akkoord || []).length;
+  if (slotSeen?.maandag === d.maandag && nAk > slotSeen.n) slot.delete(d.maandag);
+  slotSeen = { maandag: d.maandag, n: nAk };
   const st = state(d, s);
   const up = STEPS.find(([k]) => !st[k])?.[0] || null;
   const want = query.get('deel');
@@ -463,44 +493,48 @@ const entryOf = el => ((el.dataset.kind === 'verkoop' ? exactOf?.facturen : exac
 // ---------------------------------------------------------------- moving boxes: dragging, the move dialog, − and +
 const move = body => api('/week/verdeling/verplaats', { method: 'POST', body });
 const nameOf = k => (last.alleKlanten || []).find(x => x.id === k)?.naam || last.klanten.find(x => x.klant_id === k)?.klant || 'de klant';
-async function moved(out, { r, van, naar, what, heropen = false }) {
+// what a change did to approved slips, for the message: with the lock open they opened again (and came out of the
+// demo-Exact)
+function reopenedText(ks) {
+  const vp = last.vastPakbon || {}, xs = [...new Set(ks.filter(k => k && vp[k] && !vp[k].hard))];
+  if (!xs.length) return '';
+  const one_ = xs.length === 1, demo = xs.some(k => vp[k].demoExact);
+  return ` De pakbon van ${xs.map(nameOf).join(' en ')} staat weer open: maak ${one_ ? 'hem' : 'ze'} opnieuw bij stap 4${demo ? ` (${one_ ? 'hij is' : 'ze zijn'} ook uit het demo-Exact gehaald)` : ''}.`;
+}
+// "Ongedaan maken" in a message takes that step back, as the arrow ← does
+const undoOf = out => (out?.stap ? { label: 'Ongedaan maken', run: () => stepGo('terug', { stap: out.stap }) } : null);
+async function moved(out, { van, naar, what, heropen = false }) {
   const n = out.verplaatst;
-  toast(`${fNum(n)} ${n === 1 ? 'doos' : 'dozen'} ${what} naar ${naar ? nameOf(naar) : 'de loods'}.${heropen ? ' De pakbon is weer open: maak hem opnieuw bij stap 4.' : ''}`, {
-    label: 'Ongedaan maken',
-    run: () => move({ regel_id: r, van: naar, naar: van, dozen: n }).then(() => { toast('Teruggezet.'); opened.add('verdelen'); ctxRef.refresh(); }).catch(x => toast(x.message)),
-  });
+  toast(`${fNum(n)} ${n === 1 ? 'doos' : 'dozen'} ${what} naar ${naar ? nameOf(naar) : 'de loods'}.${heropen ? reopenedText([van, naar]) : ''}`, undoOf(out));
   opened.add('verdelen');
   await ctxRef.refresh();
 }
-// an approved slip opens again when Jan changes that customer; one in Exact or sent never (the server refuses those too)
-const fixed = d => new Set((d.akkoord || []).filter(k => d.vastPakbon?.[k]?.hard));
-const approvedIn = (d, ks) => [...new Set(ks.filter(Boolean))].filter(k => d.vastPakbon?.[k] && !d.vastPakbon[k].hard);
-const reopenNote = d => (Object.values(d.vastPakbon || {}).some(x => !x.hard)
-  ? '<p class="small faint" style="margin-top:8px">Kies je een klant waarvan de pakbon al akkoord is, dan gaat die pakbon weer open. Maak hem daarna opnieuw bij stap 4; het factuurnummer blijft.</p>' : '');
+// The arrows: the last step back, or again. With the lock closed a step that would change an approved slip says so
+// (and the lock nods); with it open that slip opens again, as with any change.
+async function stepGo(dir, { stap = null, focus = false } = {}) {
+  const d = last;
+  let nudge = false;
+  try {
+    const r = await api(`/week/weken/${d.maandag}/${dir}`, { method: 'POST', body: { heropen: isOpen(d), ...(stap ? { stap } : {}) } });
+    const again = r.heropend?.length ? ` De pakbon van ${r.heropend.map(x => x.klant).join(' en ')} staat weer open: maak ${r.heropend.length === 1 ? 'hem' : 'ze'} opnieuw bij stap 4.` : '';
+    toast(`${dir === 'terug' ? 'Teruggezet' : 'Opnieuw gedaan'}: ${r.wat}.${again}`);
+  } catch (x) {
+    toast(x.message);
+    nudge = !!x.data?.slot;
+  }
+  opened.add('verdelen');
+  await ctxRef.refresh();
+  if (nudge) { const s = document.querySelector('.vd-slot'); s?.classList.add('is-nudge'); setTimeout(() => s?.classList.remove('is-nudge'), 1700); }
+  if (focus) document.querySelector(`#mon-verdelen [data-act="${dir}"]:not(:disabled)`)?.focus({ preventScroll: true });
+}
+// customers whose slip changes: in the lists only when the lock allows it, and then marked
+const reopenNote = d => (isOpen(d) && softOf(d).size
+  ? '<p class="small faint" style="margin-top:8px">Het slot is open: kies je een klant waarvan de pakbon akkoord is, dan gaat die pakbon weer open. Maak hem daarna opnieuw bij stap 4; het factuurnummer blijft.</p>'
+  : softOf(d).size ? '<p class="small faint" style="margin-top:8px">Klanten met een pakbon die akkoord is, staan er niet bij: Verdelen staat op slot.</p>' : '');
 const optName = (d, x) => `${h(x.naam)}${x.plaats ? ` · ${h(x.plaats)}` : ''}${d.vastPakbon?.[x.id] ? ' · pakbon akkoord' : ''}`;
-// asks once before a change reopens approved slips: true to go on (with "heropen"), false when Jan says no
 const demoNote = (n, demo) => (demo ? `<p class="small muted">${n === 1 ? 'De factuur staat' : 'Ze staan'} ook in het demo-Exact; de desk haalt ${n === 1 ? 'hem' : 'ze'} daar weer uit. Zet ${n === 1 ? 'hem' : 'ze'} na stap 4 opnieuw in Exact (stap 5).</p>` : '');
-function confirmReopen(ks) {
-  const vp = last.vastPakbon || {}, list = ks.map(k => `${nameOf(k)} (${vp[k].nummer})`).join(' en ');
-  return new Promise(resolve => {
-    dialog({
-      title: ks.length === 1 ? 'Deze pakbon is al gemaakt' : 'Deze pakbonnen zijn al gemaakt', ok: 'Heropenen en wijzigen',
-      body: `<p>De pakbon en factuur van ${h(list)} ${ks.length === 1 ? 'is' : 'zijn'} al akkoord. Wijzig je dit, dan ${ks.length === 1 ? 'gaat hij' : 'gaan ze'} weer open en maak je ${ks.length === 1 ? 'hem' : 'ze'} daarna opnieuw bij stap 4. Het factuurnummer blijft hetzelfde.</p>${demoNote(ks.length, ks.some(k => vp[k].demoExact))}`,
-      onOk: async () => resolve(true),
-    });
-    document.getElementById('dlg').addEventListener('close', () => resolve(false), { once: true });
-  });
-}
-// before a change from the board: ask about approved slips; null means Jan said no (the board is drawn again)
-async function reopenFirst(ks) {
-  const soft = approvedIn(last, ks);
-  if (!soft.length) return false;
-  if (await confirmReopen(soft)) return true;
-  opened.add('verdelen'); ctxRef.refresh();
-  return null;
-}
 function moveDialog({ r, van, n, what }) {
-  const d = last, locked = fixed(d);
+  const d = last, locked = frozen(d);
   const thisWeek = new Set([...d.klanten.map(k => k.klant_id), ...Object.keys(d.gevraagd || {}).map(Number)]);
   const opt = k => `<option value="${k.id}">${optName(d, k)}</option>`;
   const all = (d.alleKlanten || []).filter(k => k.id !== van && !locked.has(k.id));
@@ -513,9 +547,9 @@ function moveDialog({ r, van, n, what }) {
     onOk: async v => {
       const naar = v.naar === 'loods' ? null : Number(v.naar), dz = Math.round(Number(v.dozen));
       if (!(dz >= 1 && dz <= n)) throw new Error(`Kies 1 tot ${n} dozen.`);
-      const heropen = approvedIn(d, [van, naar]).length > 0;
+      const heropen = heropenFor(d, [van, naar]);
       const out = await move({ regel_id: r, van, naar, dozen: dz, heropen });
-      await moved(out, { r, van, naar, what, heropen });
+      await moved(out, { van, naar, what, heropen });
     },
   });
 }
@@ -523,7 +557,7 @@ function moveDialog({ r, van, n, what }) {
 // A customer's order in one go: all his lines (or the ones Jan leaves ticked) to another customer or the loods. When he
 // does not want them any more they also come off his order, so he does not show as short. Undo puts all of it back.
 function orderDialog(k) {
-  const d = last, locked = fixed(d), name = nameOf(k);
+  const d = last, locked = frozen(d), name = nameOf(k);
   const mine = lines(d).flatMap(r => r.verdeling.filter(v => v.klant_id === k && v.dozen > 0).map(v => ({ r, n: v.dozen })));
   if (!mine.length) { toast(`${name} krijgt deze week niets van wat er binnen is.`); return; }
   const total = sum(mine, x => x.n), multi = supplierTags(d).size > 0;
@@ -541,7 +575,7 @@ function orderDialog(k) {
       const ids = [...dlg.querySelectorAll('input[name="r"]:checked')].map(x => Number(x.value));
       if (!ids.length) throw new Error('Vink aan wat er weg moet.');
       const naar = v.naar === 'loods' ? null : Number(v.naar), af = !!dlg.querySelector('input[name="af"]:checked');
-      const heropen = approvedIn(d, [k, naar]).length > 0;
+      const heropen = heropenFor(d, [k, naar]);
       const out = await api('/week/verdeling/verplaats-veel', { method: 'POST', body: { van: k, naar, regels: ids.map(id => ({ regel_id: id })), afbestellen: af, heropen } });
       await movedMany(out, { van: k, naar, af, heropen });
     },
@@ -549,11 +583,7 @@ function orderDialog(k) {
 }
 async function movedMany(out, { van, naar, af, heropen = false }) {
   const n = out.verplaatst;
-  toast(`${fNum(n)} ${n === 1 ? 'doos' : 'dozen'} van ${nameOf(van)} naar ${naar ? nameOf(naar) : 'de loods'}${af && out.bestelling.length ? ', en van zijn bestelling af' : ''}.${heropen ? ' De pakbon is weer open: maak hem opnieuw bij stap 4.' : ''}`, {
-    label: 'Ongedaan maken',
-    run: () => api('/week/verdeling/verplaats-veel', { method: 'POST', body: { van: naar, naar: van, regels: out.regels, herstel: out.bestelling } })
-      .then(() => { toast('Teruggezet.'); opened.add('verdelen'); ctxRef.refresh(); }).catch(x => toast(x.message)),
-  });
+  toast(`${fNum(n)} ${n === 1 ? 'doos' : 'dozen'} van ${nameOf(van)} naar ${naar ? nameOf(naar) : 'de loods'}${af && out.bestelling.length ? ', en van zijn bestelling af' : ''}.${heropen ? reopenedText([van, naar]) : ''}`, undoOf(out));
   opened.add('verdelen');
   await ctxRef.refresh();
 }
@@ -584,6 +614,19 @@ function bindDnd() {
   document.addEventListener('pointerup', e => { if (dnd && e.pointerId === dnd.id) endDrag(true); });
   document.addEventListener('pointercancel', e => { if (dnd && e.pointerId === dnd.id) endDrag(false); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && dnd?.on) endDrag(false); });
+  // Ctrl+Z (⌘Z) takes a step back in Verdelen, Ctrl+Shift+Z or Ctrl+Y does it again; not while typing in a field
+  document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const key = e.key.toLowerCase();
+    if (key !== 'z' && key !== 'y') return;
+    if (!document.querySelector('.monday #mon-verdelen.is-open') || document.querySelector('dialog[open], .qpop') || dnd?.on) return;
+    if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    const dir = key === 'y' || e.shiftKey ? 'vooruit' : 'terug';
+    const b = document.querySelector(`#mon-verdelen [data-act="${dir}"]`);
+    if (!b || b.disabled) return;
+    e.preventDefault();
+    stepGo(dir);
+  });
   // a touch drag must not scroll the page
   document.addEventListener('touchmove', e => { if (dnd?.on) e.preventDefault(); }, { passive: false });
   // a click elsewhere closes a customer's menu
@@ -657,10 +700,9 @@ async function dropOn(chip, zone, at) {
   // all of it moves at once, to the end of the customer's row; the desk saves it and draws the hand-out again
   const list = naar ? zone.querySelector('.vk-l') : null;
   if (dz === n) { if (list) list.append(chip); else chip.remove(); }
-  const heropen = await reopenFirst([van, naar]);
-  if (heropen === null) return;
+  const heropen = heropenFor(last, [van, naar]);
   const out = await move({ regel_id: r, van, naar, dozen: dz, heropen });
-  await moved(out, { r, van, naar, what, heropen });
+  await moved(out, { van, naar, what, heropen });
 }
 // A small box where the boxes were let go: how many of them go. All of them, or what the customer misses of this plant;
 // Enter moves, Escape or a click elsewhere leaves everything where it was.
@@ -718,50 +760,96 @@ function klantDialog() {
       <p class="small faint">Een nieuwe klant maak je eerst aan bij <a href="#/handel?deel=klanten">Bestellen en relaties, Klanten</a>.</p>`,
     onOk: async v => {
       const k = Number(v.klant);
-      await api(`/week/weken/${d.maandag}/klanten`, { method: 'POST', body: { klant_id: k } });
+      const out = await api(`/week/weken/${d.maandag}/klanten`, { method: 'POST', body: { klant_id: k } });
       opened.add('verdelen');
-      toast(`${nameOf(k)} staat erbij. Sleep er een plant naartoe.`);
+      toast(`${nameOf(k)} staat erbij. Sleep er een plant naartoe.`, undoOf(out));
       await ctxRef.refresh();
     },
   });
 }
 // A plant the papers did not show (the desk read them wrong, or something extra came along): on a shipment as counted,
-// free in the loods (the desk then gives it to who asked for it) or straight to a customer. Undo takes it away again.
+// free in the loods (the desk then gives it to who asked for it) or straight to a customer. The plant comes from what
+// Campo had before: first what this supplier sent before (when, and for how much), then the other plants, then the
+// ones no longer in the range (they come back into it). Or Jan makes a new one here: its name, size, botanical name
+// for the plant passport, pieces per box and prices. Undo (or the arrow ←) takes it away again.
+const usd = v => (v == null ? '' : `$ ${Number(v).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 3 })}`);
 function plantDialog(k = null) {
-  const d = last, ps = d.partijen, prods = d.producten || [], locked = fixed(d);
+  const d = last, ps = d.partijen, prods = d.producten || [], locked = frozen(d);
   if (!ps.length) { toast('Er is deze week nog geen zending om een plant aan toe te voegen.'); return; }
   const thisWeek = new Set([...d.klanten.map(x => x.klant_id), ...Object.keys(d.gevraagd || {}).map(Number), ...(d.extra || []).map(x => x.klant_id)]);
   const opt = x => `<option value="${x.id}"${x.id === k ? ' selected' : ''}>${optName(d, x)}</option>`;
   const all = (d.alleKlanten || []).filter(x => !locked.has(x.id));
   const week = all.filter(x => thisWeek.has(x.id)), rest = all.filter(x => !thisWeek.has(x.id));
+  const when = e => `week ${e.week}${e.jaar !== d.jaar ? ` (${e.jaar})` : ''}`;
+  // the plants for one shipment: what its supplier sent before first; what is on it already cannot be chosen
+  const plantOpts = pid => {
+    const p = ps.find(x => x.id === pid) || ps[0], on = new Set(p.regels.map(r => r.product_id));
+    const fromLev = x => (x.eerder || []).find(e => e.leverancier_id === p.leverancier_id);
+    const label = (x, mine) => {
+      const name = `${x.naam} ${x.maat}`, e = mine ? fromLev(x) : (x.eerder || [])[0];
+      if (on.has(x.id)) return `${name} · staat al op deze zending`;
+      if (!e) return `${name} · nog niet eerder gekocht`;
+      return mine ? `${name} · laatst ${when(e)}, ${usd(e.prijs_usd)}` : `${name} · laatst ${when(e)} bij ${short(e.leverancier)}`;
+    };
+    const o = (x, mine = false) => `<option value="${x.id}"${on.has(x.id) ? ' disabled' : ''}>${h(label(x, mine))}</option>`;
+    const act = prods.filter(x => x.actief), gone = prods.filter(x => !x.actief);
+    const mine = act.filter(x => fromLev(x)), other = act.filter(x => !fromLev(x));
+    return `<option value="">Kies een plant</option><option value="nieuw">+ Nieuwe plant maken…</option>
+      ${mine.length ? `<optgroup label="${h(`Eerder van ${short(p.leverancier)}`)}">${mine.map(x => o(x, true)).join('')}</optgroup>` : ''}
+      ${other.length ? `<optgroup label="${mine.length ? 'Andere planten' : 'Planten'}">${other.map(x => o(x)).join('')}</optgroup>` : ''}
+      ${gone.length ? `<optgroup label="Niet meer in het assortiment">${gone.map(x => o(x)).join('')}</optgroup>` : ''}`;
+  };
+  const uniq = xs => [...new Set(xs.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'nl'));
   dialog({
     title: k ? `Plant toevoegen voor ${nameOf(k)}` : 'Plant toevoegen', ok: 'Toevoegen',
     body: `<p class="small muted" style="margin-bottom:10px">Voor een plant die niet op de papieren stond: de desk las ze verkeerd, of er kwam iets extra mee. Hij komt op de zending als geteld, met Besteld 0.</p>
       <label class="f">Zending<select name="partij">${ps.map(p => `<option value="${p.id}">${h(short(p.leverancier))} · ${h(p.nummer)} ${h(regioName(d, p.regio))}</option>`).join('')}</select></label>
-      <label class="f">Plant<select name="product"><option value="">Kies een plant</option>${prods.map(x => `<option value="${x.id}">${h(x.naam)} ${h(x.maat)}</option>`).join('')}</select></label>
+      <label class="f">Plant<select name="product">${plantOpts(ps[0].id)}</select><span class="faint small">Kies uit wat Campo eerder had, of kies bovenaan "Nieuwe plant maken".</span></label>
+      <div class="np" hidden>
+        <p class="small muted">Een plant die de desk nog niet kent. Hij komt in het assortiment met wat je hier invult.</p>
+        <div class="f2"><label class="f">Naam<input type="text" name="np_naam" list="np-namen" autocomplete="off" placeholder="bijvoorbeeld Hockeystick"></label>
+          <label class="f">Maat<input type="text" name="np_maat" autocomplete="off" placeholder="bijvoorbeeld 75 cm"></label></div>
+        <label class="f">Botanische naam (A op het plantenpaspoort)<input type="text" name="np_soort" list="np-soorten" autocomplete="off" placeholder="bijvoorbeeld Dracaena fragrans"></label>
+        <label class="f">Verkoop per stuk ($)<input type="text" name="np_verkoop" inputmode="decimal" autocomplete="off" placeholder="de gewone prijs"><span class="faint small">Een prijsafspraak met een klant gaat voor.</span></label>
+        <datalist id="np-namen">${uniq(prods.map(x => x.naam)).map(x => `<option value="${h(x)}">`).join('')}</datalist>
+        <datalist id="np-soorten">${uniq(prods.map(x => x.soort)).map(x => `<option value="${h(x)}">`).join('')}</datalist>
+      </div>
       <div class="f3"><label class="f">Dozen<input type="number" name="dozen" inputmode="numeric" min="1" max="9999" required></label>
         <label class="f">Stuks per doos<input type="number" name="per_doos" inputmode="numeric" min="1" placeholder="zoals altijd"></label>
         <label class="f">Inkoop per stuk ($)<input type="text" name="prijs_usd" inputmode="decimal" placeholder="zoals altijd"></label></div>
       <label class="f">Naar<select name="naar"><option value="loods">De loods: vrij, de desk geeft hem aan wie erom vroeg</option>${week.length ? `<optgroup label="Klanten van deze week">${week.map(opt).join('')}</optgroup>` : ''}${rest.length ? `<optgroup label="Andere klanten">${rest.map(opt).join('')}</optgroup>` : ''}</select></label>${reopenNote(d)}`,
     onOk: async v => {
-      if (!v.product) throw new Error('Kies een plant.');
+      if (!v.product) throw new Error('Kies een plant, of maak een nieuwe.');
+      const isNew = v.product === 'nieuw';
+      if (isNew && (!v.per_doos || !String(v.prijs_usd || '').trim())) throw new Error('Vul bij een nieuwe plant ook de stuks per doos en de inkoopprijs in.');
       const naar = v.naar === 'loods' ? null : Number(v.naar);
-      const heropen = naar ? approvedIn(d, [naar]).length > 0 : false;
-      const out = await api(`/week/partijen/${v.partij}/regels`, { method: 'POST', body: { product_id: Number(v.product), dozen: v.dozen, per_doos: v.per_doos, prijs_usd: v.prijs_usd, klant_id: naar, heropen } });
+      const heropen = naar ? heropenFor(d, [naar]) : false;
+      const body = { dozen: v.dozen, per_doos: v.per_doos, prijs_usd: v.prijs_usd, klant_id: naar, heropen,
+        ...(isNew ? { nieuw: { naam: v.np_naam, maat: v.np_maat, soort: v.np_soort, verkoop_usd: v.np_verkoop } } : { product_id: Number(v.product) }) };
+      const out = await api(`/week/partijen/${v.partij}/regels`, { method: 'POST', body });
       opened.add('verdelen');
-      toast(`${fNum(out.dozen)} ${out.dozen === 1 ? 'doos' : 'dozen'} ${out.product} op ${out.nummer} (${short(out.leverancier)})${naar ? `, naar ${nameOf(naar)}` : ', in de loods'}.${heropen ? ' De pakbon is weer open: maak hem opnieuw bij stap 4.' : ''}`, {
-        label: 'Ongedaan maken',
-        run: () => api(`/week/partij-regels/${out.id}`, { method: 'DELETE' }).then(() => { toast('Weggehaald.'); opened.add('verdelen'); ctxRef.refresh(); }).catch(x => toast(x.message)),
-      });
+      const first = out.nieuw ? `Nieuwe plant ${out.product} gemaakt. ` : out.terugInAssortiment ? `${out.product} staat weer in het assortiment. ` : '';
+      toast(`${first}${fNum(out.dozen)} ${out.dozen === 1 ? 'doos' : 'dozen'} ${out.product} op ${out.nummer} (${short(out.leverancier)})${naar ? `, naar ${nameOf(naar)}` : ', in de loods'}.${heropen ? reopenedText([naar]) : ''}`, undoOf(out));
       await ctxRef.refresh();
     },
   });
-  // the usual pieces per box and purchase price of the chosen plant, as a hint
-  const dlg = document.getElementById('dlg'), sel = dlg.querySelector('select[name="product"]');
-  sel.addEventListener('change', () => {
-    const x = prods.find(p => p.id === Number(sel.value));
-    dlg.querySelector('input[name="per_doos"]').placeholder = x ? `${x.per_doos}, zoals altijd` : 'zoals altijd';
-    dlg.querySelector('input[name="prijs_usd"]').placeholder = x && x.inkoop_usd != null ? `${String(x.inkoop_usd).replace('.', ',')}, zoals altijd` : 'zoals altijd';
+  // the shipment picks which plants come first; a new plant shows its own fields; the usual pieces per box and purchase
+  // price of a known plant show as a hint
+  const dlg = document.getElementById('dlg'), zsel = dlg.querySelector('select[name="partij"]'), sel = dlg.querySelector('select[name="product"]'), np = dlg.querySelector('.np');
+  const pd = dlg.querySelector('input[name="per_doos"]'), pr = dlg.querySelector('input[name="prijs_usd"]');
+  const hint = () => {
+    const isNew = sel.value === 'nieuw', x = prods.find(p => p.id === Number(sel.value));
+    np.hidden = !isNew;
+    pd.placeholder = isNew ? 'nodig' : x ? `${x.per_doos}, zoals altijd` : 'zoals altijd';
+    pr.placeholder = isNew ? 'nodig' : x && x.inkoop_usd != null ? `${String(x.inkoop_usd).replace('.', ',')}, zoals altijd` : 'zoals altijd';
+  };
+  sel.addEventListener('change', () => { hint(); if (sel.value === 'nieuw') dlg.querySelector('input[name="np_naam"]').focus(); });
+  zsel.addEventListener('change', () => {
+    const was = sel.value;
+    sel.innerHTML = plantOpts(Number(zsel.value));
+    const keep = [...sel.options].find(o => o.value === was && !o.disabled);
+    sel.value = keep ? was : '';
+    hint();
   });
 }
 
@@ -792,10 +880,9 @@ export async function onChange(e, ctx) {
   const el = e.target;
   if (el.dataset.cnt) { changeCount(Number(el.dataset.r), el.dataset.cnt, el.value); return; }
   if (el.dataset.share == null) return;
-  const n = Math.max(0, Math.round(Number(el.value) || 0));
-  const heropen = await reopenFirst([Number(el.dataset.k)]);
-  if (heropen === null) return;
-  await api('/week/verdeling/aantal', { method: 'PUT', body: { regel_id: Number(el.dataset.r), klant_id: Number(el.dataset.k), dozen: n, heropen } }).then(() => toast(heropen ? 'Aangepast; de pakbon is weer open.' : 'Aangepast.')).catch(x => toast(x.message));
+  const n = Math.max(0, Math.round(Number(el.value) || 0)), k = Number(el.dataset.k);
+  const heropen = heropenFor(last, [k]), note = heropen ? reopenedText([k]) : '';
+  await api('/week/verdeling/aantal', { method: 'PUT', body: { regel_id: Number(el.dataset.r), klant_id: k, dozen: n, heropen } }).then(out => toast(`Aangepast.${note}`, undoOf(out))).catch(x => toast(x.message));
   opened.add('verdelen');
   ctx.refresh();
 }
@@ -872,11 +959,10 @@ export const actions = {
   sh: async (el, ctx) => {
     const r = lines(last).find(x => x.id === Number(el.dataset.r)), k = Number(el.dataset.k), dir = el.dataset.d;
     const cur = r?.verdeling.find(v => v.klant_id === k)?.dozen || 0, n = Math.max(0, cur + Number(dir));
-    const heropen = await reopenFirst([k]);
-    if (heropen === null) return;
+    const heropen = heropenFor(last, [k]), note = heropen ? reopenedText([k]) : '';
     el.disabled = true;
     await api('/week/verdeling/aantal', { method: 'PUT', body: { regel_id: r.id, klant_id: k, dozen: n, heropen } });
-    if (heropen) toast(`De pakbon van ${nameOf(k)} is weer open. Maak hem opnieuw bij stap 4.`);
+    if (note) toast(note.trim());
     opened.add('verdelen');
     await ctx.refresh();
     document.querySelector(`.cl[data-r="${r.id}"][data-k="${k}"] [data-act="sh"][data-d="${dir}"]:not(:disabled)`)?.focus({ preventScroll: true });
@@ -885,21 +971,29 @@ export const actions = {
   mv: el => { if (!justDragged()) moveDialog({ r: Number(el.dataset.r), van: Number(el.dataset.k) || null, n: Number(el.dataset.n), what: el.dataset.what }); },
   give: async (el, ctx) => {
     const r = Number(el.dataset.r), naar = Number(el.dataset.k), what = lines(last).find(x => x.id === r);
-    const heropen = await reopenFirst([naar]);
-    if (heropen === null) return;
+    const heropen = heropenFor(last, [naar]);
     const out = await move({ regel_id: r, van: null, naar, dozen: Number(el.dataset.n), heropen });
     opened.add('loods');
-    await moved(out, { r, van: null, naar, what: what ? `${what.product} ${what.maat}` : '', heropen });
+    await moved(out, { van: null, naar, what: what ? `${what.product} ${what.maat}` : '', heropen });
   },
   reset: async (el, ctx) => {
-    await api(`/week/weken/${last.maandag}/voorstel`, { method: 'POST', body: { klant_id: Number(el.dataset.k) } });
-    opened.add('verdelen'); toast('Terug naar het voorstel van de desk.'); ctx.refresh();
+    const out = await api(`/week/weken/${last.maandag}/voorstel`, { method: 'POST', body: { klant_id: Number(el.dataset.k) } });
+    opened.add('verdelen'); toast('Terug naar het voorstel van de desk.', undoOf(out)); ctx.refresh();
   },
   'reset-all': (el, ctx) => dialog({
     title: 'Alles terug naar het voorstel?', ok: 'Terug naar het voorstel',
-    body: '<p>Wat je deze week hebt versleept en aangepast, gaat terug naar het voorstel van de desk: wat elke klant vroeg, met de dozen die er zijn. Klanten met een pakbon die al akkoord is, blijven zoals ze zijn.</p>',
-    onOk: async () => { await api(`/week/weken/${last.maandag}/voorstel`, { method: 'POST', body: {} }); opened.add('verdelen'); toast('Alles staat weer zoals de desk het voorstelde.'); ctx.refresh(); },
+    body: '<p>Wat je deze week hebt versleept en aangepast, gaat terug naar het voorstel van de desk: wat elke klant vroeg, met de dozen die er zijn. Klanten met een pakbon die al akkoord is, blijven zoals ze zijn.</p><p class="small muted">Spijt? Met de pijl ← bovenaan zet je het weer terug.</p>',
+    onOk: async () => { const out = await api(`/week/weken/${last.maandag}/voorstel`, { method: 'POST', body: {} }); opened.add('verdelen'); toast('Alles staat weer zoals de desk het voorstelde.', undoOf(out)); ctx.refresh(); },
   }),
+  // the lock on top of Verdelen: open, approved slips change (and open again) without being asked each time
+  slot: (el, ctx) => {
+    if (isOpen(last)) slot.delete(last.maandag); else slot.set(last.maandag, true);
+    opened.add('verdelen');
+    return ctx.refresh().then(() => document.querySelector('#mon-verdelen [data-act="slot"]')?.focus({ preventScroll: true }));
+  },
+  // the arrows: a step back, and again
+  terug: () => stepGo('terug', { focus: true }),
+  vooruit: () => stepGo('vooruit', { focus: true }),
   nagekeken: async (el, ctx) => {
     await api(`/week/weken/${last.maandag}/nagekeken`, { method: 'POST', body: { terug: !!el.dataset.terug } });
     if (el.dataset.terug) opened.add('verdelen'); else { opened.delete('verdelen'); closed.delete('pakbon'); }
@@ -908,11 +1002,11 @@ export const actions = {
     if (!el.dataset.terug) document.getElementById('mon-pakbon')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   },
   eruit: (el, ctx) => {
-    const k = Number(el.dataset.k), again = approvedIn(last, [k]).length > 0;
+    const k = Number(el.dataset.k), again = heropenFor(last, [k]);
     dialog({
       title: `${el.dataset.n} eruit deze week?`, ok: 'Eruit', danger: true,
       body: `<p>Hij krijgt deze week niets en er komt geen pakbon. Zijn dozen gaan naar wie meer vroeg, of blijven vrij in de loods. Je kunt hem terugzetten zolang de pakbonnen nog niet gemaakt zijn.</p>${again ? `<p>Zijn pakbon (${h(last.vastPakbon[k].nummer)}) was al akkoord; die gaat weer open.</p>` : ''}`,
-      onOk: async () => { await api(`/week/weken/${last.maandag}/klant-eruit`, { method: 'POST', body: { klant_id: k, heropen: again } }); opened.add('verdelen'); toast(`${el.dataset.n} staat eruit.`); ctx.refresh(); },
+      onOk: async () => { const out = await api(`/week/weken/${last.maandag}/klant-eruit`, { method: 'POST', body: { klant_id: k, heropen: again } }); opened.add('verdelen'); toast(`${el.dataset.n} staat eruit.`, undoOf(out)); ctx.refresh(); },
     });
   },
   maak: (el, ctx) => {
@@ -965,8 +1059,8 @@ export const actions = {
   'klant-erbij': () => klantDialog(),
   'klant-weg': async (el, ctx) => {
     const k = Number(el.dataset.k);
-    await api(`/week/weken/${last.maandag}/klanten/${k}`, { method: 'DELETE' });
-    opened.add('verdelen'); toast(`${nameOf(k)} staat niet meer in de lijst.`);
+    const out = await api(`/week/weken/${last.maandag}/klanten/${k}`, { method: 'DELETE' });
+    opened.add('verdelen'); toast(`${nameOf(k)} staat niet meer in de lijst.`, undoOf(out));
     ctx.refresh();
   },
   'plant-erbij': el => plantDialog(Number(el.dataset.k) || null),

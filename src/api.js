@@ -829,7 +829,7 @@ api.post('/loods/regel/:id/klant', wrap(async (req, res) => {
 // errors in Dutch, without stack traces
 api.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
   if (err instanceof Invalid) return res.status(400).json({ fout: err.message, velden: err.fields });
-  if (err && err.status && err.status < 500) return res.status(err.status).json({ fout: err.message });
+  if (err && err.status && err.status < 500) return res.status(err.status).json({ ...(err.extra || {}), fout: err.message });
   if (err && err.code === '23505') return res.status(409).json({ fout: 'Dit bestaat al (zelfde naam of nummer).' });
   if (err && err.code === '23514') return res.status(400).json({ fout: /^(Er staan|De kweker biedt)/.test(err.message) ? err.message : 'Deze waarde past niet (controle in de database).' });
   if (err && err.code === '23503') return res.status(400).json({ fout: 'Dit verwijst naar iets dat niet (meer) bestaat.' });

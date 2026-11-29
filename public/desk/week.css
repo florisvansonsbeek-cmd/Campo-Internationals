@@ -1052,6 +1052,33 @@ table.cnt tr.is-ch{background:var(--o-bg)}
 .vd-leg span{display:inline-flex;align-items:center;gap:6px}
 .vd-leg small{font-size:12px;color:var(--ink-3)}
 .vd-leg .sp{margin:0}
+/* on top: the arrows (a step back, and again) and the lock for approved slips */
+.vd-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:0 0 10px}
+.vd-hist{display:inline-flex;border:1px solid var(--line-2);border-radius:7px;background:var(--sheet);overflow:hidden;flex:none}
+.vd-ic{display:grid;place-items:center;width:38px;height:34px;padding:0;border:0;background:none;color:var(--ink);cursor:pointer}
+.vd-ic+.vd-ic{border-left:1px solid var(--line)}
+.vd-ic svg{width:19px;height:19px}
+.vd-ic:hover:not(:disabled){background:var(--paper-2)}
+.vd-ic:focus-visible{outline:2px solid var(--leaf);outline-offset:-2px}
+.vd-ic:disabled{color:var(--line-2);cursor:default}
+.vd-slot{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:4px 12px 4px 9px;border:1px solid var(--line-2);border-radius:7px;background:var(--paper);font:inherit;font-size:13.5px;color:var(--ink);cursor:pointer;flex:none}
+.vd-slot svg{width:18px;height:18px;color:var(--leaf)}
+.vd-slot:hover{border-color:var(--leaf)}
+.vd-slot:focus-visible{outline:2px solid var(--leaf);outline-offset:2px}
+.vd-slot.is-open{background:var(--wait-bg);border-color:var(--wait);color:var(--wait)}
+.vd-slot.is-open svg{color:var(--wait)}
+.vd-slot.is-nudge{animation:vd-nudge .5s ease-in-out 2}
+@keyframes vd-nudge{0%,100%{transform:none}25%{transform:rotate(-5deg)}75%{transform:rotate(5deg)}}
+@media (prefers-reduced-motion:reduce){.vd-slot.is-nudge{animation:none;box-shadow:0 0 0 3px var(--wait-bg)}}
+.vd-slot-t{flex:1 1 260px;min-width:0;line-height:1.35}
+.vr-ak{white-space:nowrap}
+.vr-ak svg{width:12px;height:12px;margin-right:3px;vertical-align:-1px}
+/* a new plant in the plant dialog: its own fields */
+.np{display:grid;gap:10px;padding:10px 12px 12px;border:1px solid var(--line-2);border-radius:6px;background:var(--paper)}
+.np[hidden]{display:none}
+.np>p{margin:0}
+.f2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media (max-width:520px){.f2{grid-template-columns:minmax(0,1fr)}}
 /* who a plant comes from: a small tag per supplier of the week, the key above the rows */
 .sp{display:inline-grid;place-items:center;min-width:20px;height:16px;padding:0 3px;margin-left:6px;border-radius:3px;font:700 9.5px/1 var(--sans);font-style:normal;letter-spacing:.03em;vertical-align:1px;flex:none;align-self:center}
 .sp0{background:#dcebdf;color:#1d5130}.sp1{background:#f1e4cb;color:#74500c}.sp2{background:#dde7f3;color:#22477a}
@@ -1100,7 +1127,7 @@ table.cnt tr.is-ch{background:var(--o-bg)}
 .qpop .stp input{width:56px}
 .qpop-a{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 /* three short fields in a row in a dialog */
-.f3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 10px}
+.f3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 @media (max-width:520px){.f3{grid-template-columns:minmax(0,1fr)}}
 /* a customer's menu: his whole order, back to the proposal, out this week */
 .vr-m{grid-area:m;position:relative;justify-self:end}

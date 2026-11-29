@@ -98,6 +98,10 @@ const P = {
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.4 2.5 3.5 5.3 3.5 8.5s-1.1 6-3.5 8.5c-2.4-2.5-3.5-5.3-3.5-8.5s1.1-6 3.5-8.5z"/>',
   tag: '<path d="M3.5 12.5V4h8.5l8.5 8.5-8.5 8.5z"/><circle cx="8" cy="8.5" r="1.3"/>',
   star: '<path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7L12 16.8l-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="1.8"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2"/>',
+  unlock: '<rect x="5" y="10.5" width="14" height="10" rx="1.8"/><path d="M8 10.5V7.5a4 4 0 0 1 7.7-1.5"/><path d="M12 14.5v2"/>',
+  undo: '<path d="M9 13.5L4.5 9 9 4.5"/><path d="M4.5 9h10a5 5 0 0 1 0 10H11"/>',
+  redo: '<path d="M15 13.5L19.5 9 15 4.5"/><path d="M19.5 9h-10a5 5 0 0 0 0 10H13"/>',
 };
 export const icon = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;
 export const MARK = '<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 16h26M16 3c4 4 5.6 8.4 5.6 13S20 25 16 29M16 3c-4 4-5.6 8.4-5.6 13S12 25 16 29" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".55"/><path d="M16 22c0-6 3.5-10 9-11-.5 6-4 10-9 11z" fill="currentColor"/></svg>';
@@ -141,7 +145,7 @@ export function toast(msg, act = null) {
 export function dialog({ title, body, ok = 'Opslaan', cancel = 'Annuleren', danger = false, onOk }) {
   const d = document.getElementById('dlg');
   d.innerHTML = `<form method="dialog"><header><h2>${h(title)}</h2></header><div class="body">${body}</div><p class="err" style="color:var(--warn);font-weight:600;padding:0 20px" hidden></p>
-    <footer><button class="btn btn-ghost" value="cancel" type="submit">${h(cancel)}</button><button class="btn ${danger ? 'btn-bad' : 'btn-leaf'}" value="ok" type="submit">${h(ok)}</button></footer></form>`;
+    <footer><button class="btn btn-ghost" value="cancel" type="submit" formnovalidate>${h(cancel)}</button><button class="btn ${danger ? 'btn-bad' : 'btn-leaf'}" value="ok" type="submit">${h(ok)}</button></footer></form>`;
   const form = d.querySelector('form');
   form.addEventListener('submit', async e => {
     if (e.submitter && e.submitter.value === 'cancel') return;

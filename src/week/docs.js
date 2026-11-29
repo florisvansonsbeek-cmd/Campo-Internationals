@@ -132,10 +132,11 @@ export async function slipPdf(d) {
   return Buffer.from(await pdf.save());
 }
 
-// ---------------------------------------------------------------- the plant passport as a sticker, one per box
-// 100 × 50 mm, the size of most label printers. Left the passport itself, in its own frame as the rules ask (EU flag,
-// "Plant Passport", A species, B Campo's registration, C the batch number, D the country of origin); right, apart from
-// it, for whom the box is, which plant and which box of how many.
+// ---------------------------------------------------------------- the plant passport as a sticker, one per invoice
+// 100 × 50 mm, the size of most label printers. Left the passport of everything on the invoice, in its own frame as the
+// rules ask: EU flag, "Plant Passport", A the species, B Campo's registration, C the batch numbers, D the countries of
+// origin. As large as it fits: one species and one batch big, more of them smaller. Right, apart from it, for whom:
+// the customer, the invoice number, the week and how many boxes.
 const MM = 72 / 25.4;
 export async function stickersPdf(docs, { week }) {
   const pdf = await PDFDocument.create();
@@ -146,41 +147,61 @@ export async function stickersPdf(docs, { week }) {
   const W = 100 * MM, H = 50 * MM, M = 2.5 * MM;
   let page = null;
   const k = kit(pdf, () => page, f, b);
-  // a name or plant over at most two lines
-  const wrap = (s, max, o) => {
+  // a text over as many lines as it needs
+  const lines = (s, max, o) => {
     const words = ascii(s).split(/\s+/).filter(Boolean), out = [];
     let cur = '';
     for (const w of words) { const t = cur ? `${cur} ${w}` : w; if (k.width(t, o) <= max || !cur) cur = t; else { out.push(cur); cur = w; } }
     if (cur) out.push(cur);
-    return out.length > 2 ? [out[0], k.fit(out.slice(1).join(' '), max, o)] : out.map(l => k.fit(l, max, o));
+    return out.map(l => k.fit(l, max, o));
   };
+  // a name over at most two lines
+  const two = (s, max, o) => { const ls = lines(s, max, o); return ls.length > 2 ? [ls[0], k.fit(ls.slice(1).join(' '), max, o)] : ls; };
+  const uniq = xs => [...new Set(xs.map(x => String(x || '').trim()).filter(Boolean))];
+  const cap = s => String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1);
   for (const d of docs) {
-    const co = d.bedrijf;
-    for (const r of d.regels) {
-      for (let i = 1; i <= r.dozen; i++) {
-        page = pdf.addPage([W, H]);
-        // the passport, in its own frame
-        const bw = 60 * MM, top = H - M;
-        page.drawRectangle({ x: M, y: M, width: bw, height: H - 2 * M, borderColor: INK, borderWidth: 1 });
-        euFlag(page, M + 2 * MM, top - 2 * MM - 18.7, 28);
-        k.text('Plant Passport', M + 2 * MM + 34, top - 13, { bold: true, size: 11 });
-        k.text('Plantenpaspoort', M + 2 * MM + 34, top - 22.5, { size: 7.5, color: SOFT });
-        const val = M + 8 * MM, lbl = M + 2.5 * MM, wv = bw - 9.5 * MM;
-        [['A', r.soort || r.omschrijving, 9.5, 86], ['B', co.pp_b, 10, 67], ['C', r.partij, 15, 45], ['D', r.herkomst || '', 10, 25]].forEach(([l, v, size, y]) => {
-          k.text(l, lbl, y, { bold: true, size: 10 });
-          k.text(k.fit(v, wv, { size, bold: l === 'C' }), val, y, { size, bold: l === 'C' });
-        });
-        // for whom and what, apart from the passport
-        const x = M + bw + 3 * MM, wr = W - x - M;
-        let y = top - 10;
-        for (const l of wrap(d.klant.naam, wr, { bold: true, size: 10 })) { k.text(l, x, y, { bold: true, size: 10 }); y -= 12; }
-        y -= 3;
-        for (const l of wrap(r.omschrijving, wr, { size: 9 })) { k.text(l, x, y, { size: 9 }); y -= 11; }
-        k.text(`Doos ${i} / ${r.dozen}`, x, M + 21, { bold: true, size: 11 });
-        k.text(k.fit(`Week ${d.week} · ${d.nummer}`, wr, { size: 7.5 }), x, M + 10, { size: 7.5, color: SOFT });
-        k.text(k.fit(co.naam, wr, { size: 6.5 }), x, M + 2.5, { size: 6.5, color: SOFT });
-      }
+    const co = d.bedrijf, L = d.L || {};
+    page = pdf.addPage([W, H]);
+    // the passport, in its own frame
+    const bw = 60 * MM, top = H - M;
+    page.drawRectangle({ x: M, y: M, width: bw, height: H - 2 * M, borderColor: INK, borderWidth: 1 });
+    euFlag(page, M + 2 * MM, top - 2 * MM - 18.7, 28);
+    k.text('Plant Passport', M + 2 * MM + 34, top - 13, { bold: true, size: 11 });
+    k.text('Plantenpaspoort', M + 2 * MM + 34, top - 22.5, { size: 7.5, color: SOFT });
+    const pp = d.paspoorten || [];
+    const A = uniq(pp.map(p => p.a)).join(', ') || uniq(d.regels.map(r => r.soort || r.omschrijving)).join(', ');
+    const C = uniq(pp.map(p => p.c)).join(', ') || uniq(d.regels.map(r => r.partij)).join(', ');
+    const D = uniq(pp.map(p => p.d)).join(', ') || uniq(d.regels.map(r => r.herkomst)).join(', ');
+    const val = M + 8 * MM, lbl = M + 2.5 * MM, wv = bw - 9.5 * MM;
+    const yTop = top - 2 * MM - 22, yLow = M + 2.5, room = yTop - yLow;
+    // the four rows, at the largest size that fits (C, the batch, a little larger and bold)
+    const rowsAt = s => [['A', lines(A, wv, { size: s }), s, false], ['B', [ascii(co.pp_b || '')], s, false], ['C', lines(C, wv, { size: s + 3, bold: true }), s + 3, true], ['D', lines(D, wv, { size: s }), s, false]];
+    const tall = rs => rs.reduce((t, [, ls, s]) => t + ls.length * s * 1.12, 0);
+    let size = 10, rs = rowsAt(size);
+    while (size > 6 && tall(rs) + 5 * 2 > room) { size -= 0.5; rs = rowsAt(size); }
+    // still too much (very many species): A keeps what fits
+    while (tall(rs) + 10 > room && rs[0][1].length > 1) { const a = rs[0][1]; a.splice(-2, 2, k.fit(`${a[a.length - 2]} ${a[a.length - 1]}`, wv, { size })); }
+    // the space left over goes between the rows (five gaps: above, between and below)
+    const gap = Math.max(0, Math.min(size * 1.1, (room - tall(rs)) / 5));
+    let y = yTop - gap;
+    for (const [l, ls, s, bold] of rs) {
+      ls.forEach((t, i) => {
+        y -= s * (i ? 1.12 : 0.86);
+        if (!i) k.text(l, lbl, y, { bold: true, size: Math.min(10, s) });
+        k.text(t, val, y, { size: s, bold });
+      });
+      y -= gap + s * 0.26;
     }
+    // for whom, apart from the passport
+    const x = M + bw + 3 * MM, wr = W - x - M;
+    let yr = top - 10;
+    for (const l of two(d.klant.naam, wr, { bold: true, size: 10 })) { k.text(l, x, yr, { bold: true, size: 10 }); yr -= 12; }
+    yr -= 4;
+    k.text(k.fit(L.nr || 'Factuurnummer', wr, { size: 7 }), x, yr, { size: 7, color: SOFT }); yr -= 11;
+    k.text(k.fit(d.nummer, wr, { bold: true, size: 10 }), x, yr, { bold: true, size: 10 }); yr -= 12;
+    k.text(k.fit(`${cap(L.week || 'week')} ${d.week}`, wr, { size: 8 }), x, yr, { size: 8, color: SOFT });
+    k.text(k.fit(`${d.dozen} ${String(L.boxes || 'dozen').toLowerCase()}`, wr, { bold: true, size: 13 }), x, M + 13, { bold: true, size: 13 });
+    k.text(k.fit(co.naam, wr, { size: 6.5 }), x, M + 2.5, { size: 6.5, color: SOFT });
   }
   if (!pdf.getPageCount()) pdf.addPage([W, H]);
   return Buffer.from(await pdf.save());

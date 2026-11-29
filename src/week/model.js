@@ -201,7 +201,7 @@ export async function setAllocation({ regel_id, klant_id, dozen }, wie) {
   const r = await one(`SELECT r.id, r.product_id, p.maandag, p.nummer FROM partij_regels r JOIN partijen p ON p.id = r.partij_id WHERE r.id = $1`, [regel_id]);
   if (!r) throw fail('Deze regel bestaat niet meer.', 404);
   const slip = await one(`SELECT nummer FROM pakbonnen WHERE maandag = $1 AND klant_id = $2 AND status = 'akkoord'`, [r.maandag, klant_id]);
-  if (slip) throw fail(`De pakbon ${slip.nummer} van deze klant is al akkoord. Heropen hem eerst.`);
+  if (slip) throw fail(`De pakbon ${slip.nummer} van deze klant is al akkoord. Open het slot bovenaan Verdelen om hem te wijzigen.`);
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
@@ -251,7 +251,7 @@ const putShare = (c, regel_id, klant_id, dozen) => (dozen > 0
 // again (same number; not when it is in Exact or the invoice was sent: reopenSlip refuses those), then the change goes in.
 // In the demo, an invoice that is "in Exact" only sits in the imitated Exact: it comes out of there again first. With
 // the real Exact it stays: reopenSlip refuses, and a credit note in Exact is the way.
-async function reopenFor(maandag, klanten, wie) {
+export async function reopenFor(maandag, klanten, wie) {
   const ks = [...new Set(klanten.filter(Boolean).map(Number))];
   if (!ks.length) return [];
   const done = await rows(`SELECT id, nummer, exact FROM pakbonnen WHERE maandag = $1 AND klant_id = ANY($2) AND status = 'akkoord'`, [maandag, ks]);
@@ -274,7 +274,7 @@ async function lineFor(regel_id, klanten) {
   if (!r) throw fail('Deze regel bestaat niet meer.', 404);
   const ks = klanten.filter(Boolean);
   const slip = ks.length ? await one(`SELECT s.nummer, k.naam FROM pakbonnen s JOIN klanten k ON k.id = s.klant_id WHERE s.maandag = $1 AND s.klant_id = ANY($2) AND s.status = 'akkoord' LIMIT 1`, [r.maandag, ks]) : null;
-  if (slip) throw fail(`De pakbon ${slip.nummer} van ${slip.naam} is al akkoord. Heropen hem eerst.`);
+  if (slip) throw fail(`De pakbon ${slip.nummer} van ${slip.naam} is al akkoord. Open het slot bovenaan Verdelen om hem te wijzigen.`);
   const d = await weekData(r.maandag);
   const line = d.regels.find(x => x.id === r.id);
   return { r, line, have: k => line.verdeling.find(v => v.klant_id === k)?.dozen || 0, K: d.K };
@@ -318,7 +318,7 @@ export async function moveMany({ van = null, naar = null, regels = [], afbestell
   const ks = [van, naar].filter(Boolean);
   if (heropen) await reopenFor(maandag, ks, wie);
   const slip = await one(`SELECT s.nummer, k.naam FROM pakbonnen s JOIN klanten k ON k.id = s.klant_id WHERE s.maandag = $1 AND s.klant_id = ANY($2) AND s.status = 'akkoord' LIMIT 1`, [maandag, ks]);
-  if (slip) throw fail(`De pakbon ${slip.nummer} van ${slip.naam} is al akkoord. Heropen hem eerst.`);
+  if (slip) throw fail(`De pakbon ${slip.nummer} van ${slip.naam} is al akkoord. Open het slot bovenaan Verdelen om hem te wijzigen.`);
   const d = await weekData(maandag);
   const moves = [];
   for (const x of want) {
@@ -398,40 +398,81 @@ export async function removeWeekCustomer(maandag, klant_id, wie) {
   await log(wie, 'Klant uit de verdeling gehaald', 'klant', klant_id, { maandag });
 }
 
+// A short code for a plant Jan makes himself, like the others: two letters and the size (HS-060), unique
+function productCode(naam, maat, taken) {
+  const clean = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+  const words = clean(naam).split(' ').filter(Boolean);
+  let a = words.length > 1 ? words[0][0] + words[1][0] : (words[0] || 'PL').slice(0, 2);
+  if (a.length < 2) a = `${a}X`;
+  const nr = (String(maat).match(/\d+/) || [])[0];
+  const base = `${a}-${nr ? nr.padStart(3, '0').slice(-6) : 'NW'}`;
+  let code = base, i = 1;
+  while (taken.has(code)) code = `${base}-${++i}`;
+  return code;
+}
+
 // A plant the papers did not show (the desk read them wrong, or the supplier sent something extra): Jan adds it to a
-// shipment himself, as counted, and gives it to a customer right away or leaves it free in the loods. Left free, the
-// desk hands it out to who asked for it, as with any line (unless Jan already hands that plant out himself).
-export async function addLine({ partij_id, product_id, dozen, per_doos = null, prijs_usd = null, klant_id = null, heropen = false }, wie) {
+// shipment himself, as counted, and gives it to a customer right away or leaves it free in the loods. The plant is one
+// Campo had before (also one no longer in the range: it comes back into it), or a new one Jan makes right here: its
+// name, size, botanical name (A on the plant passport), pieces per box and the usual prices. Left free, the desk hands
+// it out to who asked for it, as with any line (unless Jan already hands that plant out himself).
+export async function addLine({ partij_id, product_id = null, nieuw = null, dozen, per_doos = null, prijs_usd = null, klant_id = null, heropen = false }, wie) {
   const n = Math.round(Number(dozen));
   if (!Number.isInteger(n) || n < 1 || n > 9999) throw fail('Een heel aantal dozen, 1 of meer.');
-  const p = await one(`SELECT p.id, p.maandag, p.nummer, l.naam AS leverancier FROM partijen p JOIN leveranciers l ON l.id = p.leverancier_id WHERE p.id = $1`, [partij_id]);
+  const p = await one(`SELECT p.id, p.maandag, p.nummer, p.leverancier_id, p.bron, l.naam AS leverancier FROM partijen p JOIN leveranciers l ON l.id = p.leverancier_id WHERE p.id = $1`, [partij_id]);
   if (!p) throw fail('Deze zending bestaat niet.', 404);
-  const d = await one('SELECT id, naam, maat, per_doos, inkoop_usd FROM producten WHERE id = $1', [product_id]);
-  if (!d) throw fail('Kies een plant.');
-  const dup = await one('SELECT id FROM partij_regels WHERE partij_id = $1 AND product_id = $2', [partij_id, product_id]);
-  if (dup) throw fail(`${d.naam} ${d.maat} staat al op deze zending (${p.nummer}). Pas het aantal aan bij Binnen.`);
-  const pd = per_doos == null || per_doos === '' ? Number(d.per_doos) : Math.round(Number(per_doos));
+  const num = v => (v == null || String(v).trim() === '' ? null : Number(String(v).trim().replace(',', '.')));
+  const tidy = (v, max) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, max);
+  let d, make = null;
+  if (product_id) {
+    d = await one('SELECT id, naam, maat, per_doos, inkoop_usd, actief FROM producten WHERE id = $1', [product_id]);
+    if (!d) throw fail('Kies een plant.');
+    const dup = await one('SELECT id FROM partij_regels WHERE partij_id = $1 AND product_id = $2', [partij_id, product_id]);
+    if (dup) throw fail(`${d.naam} ${d.maat} staat al op deze zending (${p.nummer}). Pas het aantal aan bij Binnen.`);
+  } else if (nieuw) {
+    make = { naam: tidy(nieuw.naam, 80), maat: tidy(nieuw.maat, 30), soort: tidy(nieuw.soort, 120), verkoop: num(nieuw.verkoop_usd) };
+    if (make.naam.length < 2) throw fail('Hoe heet de nieuwe plant? Bijvoorbeeld Hockeystick.');
+    if (!make.maat) throw fail('Welke maat heeft de nieuwe plant? Bijvoorbeeld 75 cm.');
+    if (make.soort.length < 2) throw fail('Wat is de botanische naam? Die komt bij A op het plantenpaspoort, bijvoorbeeld Dracaena fragrans.');
+    if (num(per_doos) == null) throw fail('Hoeveel stuks zitten er in een doos?');
+    if (num(prijs_usd) == null) throw fail('Wat is de inkoopprijs per stuk, in dollars?');
+    if (!(make.verkoop >= 0 && make.verkoop < 100000)) throw fail('Wat is de gewone verkoopprijs per stuk, in dollars? Bijvoorbeeld 0,56.');
+    const same = await one('SELECT naam, maat, actief FROM producten WHERE lower(naam) = lower($1) AND lower(maat) = lower($2)', [make.naam, make.maat]);
+    if (same) throw fail(`${same.naam} ${same.maat} bestaat al. Kies hem in de lijst bij Plant${same.actief ? '' : ' (onder Niet meer in het assortiment)'}.`);
+    d = { id: null, naam: make.naam, maat: make.maat, per_doos: null, inkoop_usd: null, actief: true };
+  } else throw fail('Kies een plant.');
+  const pd = num(per_doos) == null ? Number(d.per_doos) : Math.round(num(per_doos));
   if (!(pd > 0 && pd < 100000)) throw fail('Hoeveel stuks zitten er in een doos?');
-  const pu = prijs_usd == null || prijs_usd === '' ? Number(d.inkoop_usd ?? 0) : Number(String(prijs_usd).replace(',', '.'));
+  const pu = num(prijs_usd) == null ? Number(d.inkoop_usd ?? 0) : num(prijs_usd);
   if (!(pu >= 0 && pu < 100000)) throw fail('Een inkoopprijs per stuk in dollars, bijvoorbeeld 0,85.');
   const k = klant_id ? Number(klant_id) : null;
   if (k && heropen) await reopenFor(p.maandag, [k], wie);
   if (k) {
     const slip = await one(`SELECT nummer FROM pakbonnen WHERE maandag = $1 AND klant_id = $2 AND status = 'akkoord'`, [p.maandag, k]);
-    if (slip) throw fail(`De pakbon ${slip.nummer} van deze klant is al akkoord. Heropen hem eerst.`);
+    if (slip) throw fail(`De pakbon ${slip.nummer} van deze klant is al akkoord. Open het slot bovenaan Verdelen om hem te wijzigen.`);
   }
   const c = await pool.connect();
-  let id;
+  let id, pid = d.id, code = null;
   try {
     await c.query('BEGIN');
+    if (make) {
+      // a plant made on a demo shipment is demo too: it goes with the demo, and the demo keeps moving with the calendar
+      code = productCode(make.naam, make.maat, new Set((await c.query('SELECT code FROM producten')).rows.map(x => x.code)));
+      pid = (await c.query(`INSERT INTO producten (code, naam, soort, maat, per_doos, prijs_usd, inkoop_usd, leverancier_id, volgorde, bron)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, (SELECT coalesce(max(volgorde), 0) + 1 FROM producten), $9) RETURNING id`,
+      [code, make.naam, make.soort, make.maat, pd, make.verkoop, pu, p.leverancier_id, p.bron === 'demo' ? 'demo' : 'handmatig'])).rows[0].id;
+    } else if (!d.actief) await c.query('UPDATE producten SET actief = true WHERE id = $1', [pid]);
     id = (await c.query(`INSERT INTO partij_regels (partij_id, product_id, besteld, bevestigd, verzonden, geteld, per_doos, prijs_usd, door)
-      VALUES ($1, $2, 0, $3, $3, $3, $4, $5, $6) RETURNING id`, [partij_id, product_id, n, pd, pu, wie])).rows[0].id;
-    if (k) { await takeOver(c, p.maandag, product_id, wie); await putShare(c, id, k, n); }
+      VALUES ($1, $2, 0, $3, $3, $3, $4, $5, $6) RETURNING id`, [partij_id, pid, n, pd, pu, wie])).rows[0].id;
+    if (k) { await takeOver(c, p.maandag, pid, wie); await putShare(c, id, k, n); }
     await c.query('COMMIT');
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
+  if (make) await log(wie, `Nieuwe plant ${make.naam} ${make.maat} (${code})`, 'product', pid, { soort: make.soort, per_doos: pd, inkoop_usd: pu, prijs_usd: make.verkoop });
+  else if (!d.actief) await log(wie, `${d.naam} ${d.maat} weer in het assortiment`, 'product', pid, null);
   await log(wie, `Plant toegevoegd aan ${p.nummer}`, 'partij_regel', id, { product: `${d.naam} ${d.maat}`, dozen: n, klant_id: k });
   await syncProposal(p.maandag);
-  return { id, maandag: p.maandag, nummer: p.nummer, leverancier: p.leverancier, product: `${d.naam} ${d.maat}`, dozen: n, klant_id: k };
+  return { id, maandag: p.maandag, nummer: p.nummer, leverancier: p.leverancier, product: `${d.naam} ${d.maat}`, dozen: n, klant_id: k,
+    nieuw: make ? { id: pid, code } : null, terugInAssortiment: !make && !d.actief };
 }
 // a line Jan added himself goes again (undo); a line from the papers stays
 export async function removeLine(id, wie) {
@@ -439,7 +480,7 @@ export async function removeLine(id, wie) {
   if (!r) throw fail('Deze regel bestaat niet meer.', 404);
   if (!r.door) throw fail('Deze regel komt van de papieren; die haal je hier niet weg.');
   const used = await one(`SELECT s.nummer FROM pakbon_regels x JOIN pakbonnen s ON s.id = x.pakbon_id WHERE x.regel_id = $1 AND s.status = 'akkoord' LIMIT 1`, [id]);
-  if (used) throw fail(`Pakbon ${used.nummer} heeft dozen van deze regel. Heropen hem eerst.`);
+  if (used) throw fail(`Pakbon ${used.nummer} heeft dozen van deze regel en is akkoord. Open het slot bovenaan Verdelen om hem te wijzigen.`);
   await q('DELETE FROM partij_regels WHERE id = $1', [id]);
   await log(wie, `Plant weggehaald van ${r.nummer}`, 'partij_regel', id, null);
   await syncProposal(r.maandag);
@@ -530,7 +571,7 @@ export async function markArrived(id, { binnen = true, regels = [], heropen = fa
 export async function excludeCustomer(maandag, klant_id, wie, { heropen = false } = {}) {
   if (heropen) await reopenFor(maandag, [klant_id], wie);
   const slip = await one(`SELECT nummer FROM pakbonnen WHERE maandag = $1 AND klant_id = $2 AND status = 'akkoord'`, [maandag, klant_id]);
-  if (slip) throw fail(`De pakbon ${slip.nummer} van deze klant is al akkoord. Heropen hem eerst.`);
+  if (slip) throw fail(`De pakbon ${slip.nummer} van deze klant is al akkoord. Open het slot bovenaan Verdelen om hem te wijzigen.`);
   const d = await weekData(maandag);
   const pids = new Set([...d.orders.filter(o => o.klant_id === klant_id).map(o => o.product_id), ...d.regels.filter(r => r.verdeling.some(v => v.klant_id === klant_id)).map(r => r.product_id)]);
   if (!pids.size) throw fail('Deze klant heeft deze week niets.');
