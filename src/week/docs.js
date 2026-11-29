@@ -78,8 +78,11 @@ export async function slipPdf(d) {
     k.text(L.to, 48, 704, { color: SOFT });
     const to = [d.klant.naam, d.klant.contact, d.klant.adres, [d.klant.postcode, d.klant.plaats].filter(Boolean).join(' '), d.klant.landnaam].filter(Boolean);
     to.forEach((l, i) => k.text(k.fit(l, 250), 48, 690 - i * 13, { bold: i === 0 }));
-    if (d.klant.btw_nummer) k.text(`${L.vatno}: ${d.klant.btw_nummer}`, 48, 690 - to.length * 13, { color: SOFT, size: 8.5 });
-    return 612;
+    let low = 690 - (to.length - 1) * 13;
+    if (d.klant.btw_nummer) { low -= 13; k.text(`${L.vatno}: ${d.klant.btw_nummer}`, 48, low, { color: SOFT, size: 8.5 }); }
+    // the table starts below the address, however many lines it has (a customer abroad has a country and a VAT
+    // number): its top rule stays 12 points under the last line
+    return Math.min(612, low - 26);
   };
 
   // columns: boxes | pieces | description | batch | price | amount
@@ -126,6 +129,60 @@ export async function slipPdf(d) {
   });
   const foot = [co.naam, co.kvk ? `KvK ${co.kvk}` : '', co.btw ? `Btw ${co.btw}` : '', co.iban ? `IBAN ${co.iban}` : ''].filter(Boolean).join(' · ');
   for (const p of pdf.getPages()) p.drawText(ascii(foot), { x: 48, y: 30, size: 7.5, font: f, color: SOFT });
+  return Buffer.from(await pdf.save());
+}
+
+// ---------------------------------------------------------------- the plant passport as a sticker, one per box
+// 100 × 50 mm, the size of most label printers. Left the passport itself, in its own frame as the rules ask (EU flag,
+// "Plant Passport", A species, B Campo's registration, C the batch number, D the country of origin); right, apart from
+// it, for whom the box is, which plant and which box of how many.
+const MM = 72 / 25.4;
+export async function stickersPdf(docs, { week }) {
+  const pdf = await PDFDocument.create();
+  pdf.setTitle(`Plantenpaspoorten week ${week}`);
+  pdf.setAuthor(docs[0]?.bedrijf?.naam || 'Campo International');
+  pdf.setProducer('Campo desk');
+  const f = await pdf.embedFont(StandardFonts.Helvetica), b = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const W = 100 * MM, H = 50 * MM, M = 2.5 * MM;
+  let page = null;
+  const k = kit(pdf, () => page, f, b);
+  // a name or plant over at most two lines
+  const wrap = (s, max, o) => {
+    const words = ascii(s).split(/\s+/).filter(Boolean), out = [];
+    let cur = '';
+    for (const w of words) { const t = cur ? `${cur} ${w}` : w; if (k.width(t, o) <= max || !cur) cur = t; else { out.push(cur); cur = w; } }
+    if (cur) out.push(cur);
+    return out.length > 2 ? [out[0], k.fit(out.slice(1).join(' '), max, o)] : out.map(l => k.fit(l, max, o));
+  };
+  for (const d of docs) {
+    const co = d.bedrijf;
+    for (const r of d.regels) {
+      for (let i = 1; i <= r.dozen; i++) {
+        page = pdf.addPage([W, H]);
+        // the passport, in its own frame
+        const bw = 60 * MM, top = H - M;
+        page.drawRectangle({ x: M, y: M, width: bw, height: H - 2 * M, borderColor: INK, borderWidth: 1 });
+        euFlag(page, M + 2 * MM, top - 2 * MM - 18.7, 28);
+        k.text('Plant Passport', M + 2 * MM + 34, top - 13, { bold: true, size: 11 });
+        k.text('Plantenpaspoort', M + 2 * MM + 34, top - 22.5, { size: 7.5, color: SOFT });
+        const val = M + 8 * MM, lbl = M + 2.5 * MM, wv = bw - 9.5 * MM;
+        [['A', r.soort || r.omschrijving, 9.5, 86], ['B', co.pp_b, 10, 67], ['C', r.partij, 15, 45], ['D', r.herkomst || '', 10, 25]].forEach(([l, v, size, y]) => {
+          k.text(l, lbl, y, { bold: true, size: 10 });
+          k.text(k.fit(v, wv, { size, bold: l === 'C' }), val, y, { size, bold: l === 'C' });
+        });
+        // for whom and what, apart from the passport
+        const x = M + bw + 3 * MM, wr = W - x - M;
+        let y = top - 10;
+        for (const l of wrap(d.klant.naam, wr, { bold: true, size: 10 })) { k.text(l, x, y, { bold: true, size: 10 }); y -= 12; }
+        y -= 3;
+        for (const l of wrap(r.omschrijving, wr, { size: 9 })) { k.text(l, x, y, { size: 9 }); y -= 11; }
+        k.text(`Doos ${i} / ${r.dozen}`, x, M + 21, { bold: true, size: 11 });
+        k.text(k.fit(`Week ${d.week} · ${d.nummer}`, wr, { size: 7.5 }), x, M + 10, { size: 7.5, color: SOFT });
+        k.text(k.fit(co.naam, wr, { size: 6.5 }), x, M + 2.5, { size: 6.5, color: SOFT });
+      }
+    }
+  }
+  if (!pdf.getPageCount()) pdf.addPage([W, H]);
   return Buffer.from(await pdf.save());
 }
 

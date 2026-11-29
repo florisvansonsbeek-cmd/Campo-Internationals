@@ -69,7 +69,7 @@ export async function weekData(maandag, { now = new Date() } = {}) {
       const basis = r.geteld != null ? 'geteld' : verzonden != null ? 'verzonden' : bevestigd != null ? 'bevestigd' : 'besteld';
       const dozen = r.geteld ?? verzonden ?? bevestigd ?? r.besteld ?? 0;
       const avail = Math.max(0, dozen - r.uitval);
-      const all = (vBy.get(r.id) || []).map(v => ({ klant_id: v.klant_id, klant: K.get(v.klant_id)?.naam || '?', dozen: v.dozen, door: v.door }));
+      const all = (vBy.get(r.id) || []).map(v => ({ klant_id: v.klant_id, klant: K.get(v.klant_id)?.naam || '?', dozen: v.dozen, door: v.door, sinds: v.sinds }));
       const gegeven = sum(all, v => v.dozen);
       return {
         ...r, bevestigd, verzonden, twijfel: verz ? r.twijfel : null, gelezen: verz ? r.gelezen : null, zekerheid: verz ? r.zekerheid : null,
@@ -158,6 +158,10 @@ export function allocate(demand, lines) {
   return { rows: out, over: sum(room, l => l.left), give };
 }
 
+// A line keeps its place in a customer's row while its number changes. One that comes back after it was zero (the customer
+// was out this week, then got it again) is new to the row and joins at the end, like a line Jan drags there.
+const AGAIN = 'CASE WHEN verdeling.dozen = 0 THEN clock_timestamp() ELSE verdeling.sinds END';
+
 // the desk's proposal follows what is known (confirmation, shipping papers, the count); Jan's own choices and approved slips stay put
 export async function syncProposal(maandag) {
   const d = await weekData(maandag);
@@ -185,7 +189,7 @@ export async function syncProposal(maandag) {
     for (const k of del) { const [r, kl] = k.split(':').map(Number); await c.query(`DELETE FROM verdeling WHERE regel_id = $1 AND klant_id = $2 AND door = 'desk'`, [r, kl]); }
     for (const x of put) {
       await c.query(`INSERT INTO verdeling (regel_id, klant_id, dozen, door) VALUES ($1, $2, $3, 'desk')
-        ON CONFLICT (regel_id, klant_id) DO UPDATE SET dozen = EXCLUDED.dozen WHERE verdeling.door = 'desk'`, [x.regel_id, x.klant_id, x.dozen]);
+        ON CONFLICT (regel_id, klant_id) DO UPDATE SET dozen = EXCLUDED.dozen, sinds = ${AGAIN} WHERE verdeling.door = 'desk'`, [x.regel_id, x.klant_id, x.dozen]);
     }
     await c.query('COMMIT');
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
@@ -204,7 +208,7 @@ export async function setAllocation({ regel_id, klant_id, dozen }, wie) {
     await c.query(`UPDATE verdeling v SET door = 'jan' FROM partij_regels r JOIN partijen p ON p.id = r.partij_id
       WHERE v.regel_id = r.id AND v.klant_id = $1 AND r.product_id = $2 AND p.maandag = $3`, [klant_id, r.product_id, r.maandag]);
     await c.query(`INSERT INTO verdeling (regel_id, klant_id, dozen, door) VALUES ($1, $2, $3, 'jan')
-      ON CONFLICT (regel_id, klant_id) DO UPDATE SET dozen = EXCLUDED.dozen, door = 'jan'`, [regel_id, klant_id, dozen]);
+      ON CONFLICT (regel_id, klant_id) DO UPDATE SET dozen = EXCLUDED.dozen, door = 'jan', sinds = ${AGAIN}`, [regel_id, klant_id, dozen]);
     await c.query('COMMIT');
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
   await log(wie, 'Verdeling aangepast', 'partij_regel', regel_id, { klant_id, dozen, partij: r.nummer });
@@ -240,7 +244,7 @@ async function takeOver(c, maandag, product_id, wie) {
     WHERE v.regel_id = r.id AND r.product_id = $2 AND p.maandag = $1 AND v.door = 'desk'`, [maandag, product_id]);
 }
 const putShare = (c, regel_id, klant_id, dozen) => (dozen > 0
-  ? c.query(`INSERT INTO verdeling (regel_id, klant_id, dozen, door) VALUES ($1, $2, $3, 'jan') ON CONFLICT (regel_id, klant_id) DO UPDATE SET dozen = EXCLUDED.dozen, door = 'jan'`, [regel_id, klant_id, dozen])
+  ? c.query(`INSERT INTO verdeling (regel_id, klant_id, dozen, door) VALUES ($1, $2, $3, 'jan') ON CONFLICT (regel_id, klant_id) DO UPDATE SET dozen = EXCLUDED.dozen, door = 'jan', sinds = ${AGAIN}`, [regel_id, klant_id, dozen])
   : c.query('DELETE FROM verdeling WHERE regel_id = $1 AND klant_id = $2', [regel_id, klant_id]));
 
 // Jan changes the hand-out of a customer whose slip is already approved, and said yes to reopening it: the slip opens
@@ -376,6 +380,68 @@ export async function setShare({ regel_id, klant_id, dozen, heropen = false }, w
     await c.query('COMMIT');
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
   await log(wie, 'Verdeling aangepast', 'partij_regel', r.id, { klant_id, dozen: n, partij: r.nummer });
+  await syncProposal(r.maandag);
+  return { maandag: r.maandag };
+}
+
+// A customer Jan puts in the hand-out himself, before he gives him anything; he drags plants to him after that
+export async function addWeekCustomer(maandag, klant_id, wie) {
+  const k = await one('SELECT id, naam FROM klanten WHERE id = $1', [klant_id]);
+  if (!k) throw fail('Deze klant bestaat niet.', 404);
+  await ensureWeek(maandag);
+  await q('INSERT INTO week_klanten (maandag, klant_id, door) VALUES ($1, $2, $3) ON CONFLICT (maandag, klant_id) DO NOTHING', [maandag, klant_id, wie]);
+  await log(wie, `${k.naam} bij de verdeling gezet`, 'klant', klant_id, { maandag });
+  return { klant: k.naam };
+}
+export async function removeWeekCustomer(maandag, klant_id, wie) {
+  await q('DELETE FROM week_klanten WHERE maandag = $1 AND klant_id = $2', [maandag, klant_id]);
+  await log(wie, 'Klant uit de verdeling gehaald', 'klant', klant_id, { maandag });
+}
+
+// A plant the papers did not show (the desk read them wrong, or the supplier sent something extra): Jan adds it to a
+// shipment himself, as counted, and gives it to a customer right away or leaves it free in the loods. Left free, the
+// desk hands it out to who asked for it, as with any line (unless Jan already hands that plant out himself).
+export async function addLine({ partij_id, product_id, dozen, per_doos = null, prijs_usd = null, klant_id = null, heropen = false }, wie) {
+  const n = Math.round(Number(dozen));
+  if (!Number.isInteger(n) || n < 1 || n > 9999) throw fail('Een heel aantal dozen, 1 of meer.');
+  const p = await one(`SELECT p.id, p.maandag, p.nummer, l.naam AS leverancier FROM partijen p JOIN leveranciers l ON l.id = p.leverancier_id WHERE p.id = $1`, [partij_id]);
+  if (!p) throw fail('Deze zending bestaat niet.', 404);
+  const d = await one('SELECT id, naam, maat, per_doos, inkoop_usd FROM producten WHERE id = $1', [product_id]);
+  if (!d) throw fail('Kies een plant.');
+  const dup = await one('SELECT id FROM partij_regels WHERE partij_id = $1 AND product_id = $2', [partij_id, product_id]);
+  if (dup) throw fail(`${d.naam} ${d.maat} staat al op deze zending (${p.nummer}). Pas het aantal aan bij Binnen.`);
+  const pd = per_doos == null || per_doos === '' ? Number(d.per_doos) : Math.round(Number(per_doos));
+  if (!(pd > 0 && pd < 100000)) throw fail('Hoeveel stuks zitten er in een doos?');
+  const pu = prijs_usd == null || prijs_usd === '' ? Number(d.inkoop_usd ?? 0) : Number(String(prijs_usd).replace(',', '.'));
+  if (!(pu >= 0 && pu < 100000)) throw fail('Een inkoopprijs per stuk in dollars, bijvoorbeeld 0,85.');
+  const k = klant_id ? Number(klant_id) : null;
+  if (k && heropen) await reopenFor(p.maandag, [k], wie);
+  if (k) {
+    const slip = await one(`SELECT nummer FROM pakbonnen WHERE maandag = $1 AND klant_id = $2 AND status = 'akkoord'`, [p.maandag, k]);
+    if (slip) throw fail(`De pakbon ${slip.nummer} van deze klant is al akkoord. Heropen hem eerst.`);
+  }
+  const c = await pool.connect();
+  let id;
+  try {
+    await c.query('BEGIN');
+    id = (await c.query(`INSERT INTO partij_regels (partij_id, product_id, besteld, bevestigd, verzonden, geteld, per_doos, prijs_usd, door)
+      VALUES ($1, $2, 0, $3, $3, $3, $4, $5, $6) RETURNING id`, [partij_id, product_id, n, pd, pu, wie])).rows[0].id;
+    if (k) { await takeOver(c, p.maandag, product_id, wie); await putShare(c, id, k, n); }
+    await c.query('COMMIT');
+  } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
+  await log(wie, `Plant toegevoegd aan ${p.nummer}`, 'partij_regel', id, { product: `${d.naam} ${d.maat}`, dozen: n, klant_id: k });
+  await syncProposal(p.maandag);
+  return { id, maandag: p.maandag, nummer: p.nummer, leverancier: p.leverancier, product: `${d.naam} ${d.maat}`, dozen: n, klant_id: k };
+}
+// a line Jan added himself goes again (undo); a line from the papers stays
+export async function removeLine(id, wie) {
+  const r = await one('SELECT r.id, r.door, p.maandag, p.nummer FROM partij_regels r JOIN partijen p ON p.id = r.partij_id WHERE r.id = $1', [id]);
+  if (!r) throw fail('Deze regel bestaat niet meer.', 404);
+  if (!r.door) throw fail('Deze regel komt van de papieren; die haal je hier niet weg.');
+  const used = await one(`SELECT s.nummer FROM pakbon_regels x JOIN pakbonnen s ON s.id = x.pakbon_id WHERE x.regel_id = $1 AND s.status = 'akkoord' LIMIT 1`, [id]);
+  if (used) throw fail(`Pakbon ${used.nummer} heeft dozen van deze regel. Heropen hem eerst.`);
+  await q('DELETE FROM partij_regels WHERE id = $1', [id]);
+  await log(wie, `Plant weggehaald van ${r.nummer}`, 'partij_regel', id, null);
   await syncProposal(r.maandag);
   return { maandag: r.maandag };
 }

@@ -3,17 +3,20 @@
 // desk filled in what the papers say; Jan changes a number with − and + and ticks the shipment off (on the Overzicht it
 // turns green); a sheet of what should come in prints for counting in the hall. 3 the hand-out, checked
 // and changed in one place: one compact row per customer; every line with its number to change at once (− and +, or
-// typed); drag a line to the customer it belongs to, or to the loods; a click on the plant moves it without dragging,
-// a click on a customer's name moves his whole order; what is free in the loods folds out below. 4 the packing
-// slips and invoices (in euro, with the plant passports): what each comes to, print them all, drafts in Outlook; one slip
-// opens on its own page. 5 Exact, the one place where anything goes into Exact: the purchase orders from the shipping
-// papers on (Friday), the invoices once the slips are made, every entry as Exact holds it.
+// typed) and a small tag for the supplier it comes from; drag a line to another customer or to the loods (and say how
+// many go), where it joins at the end; a click on the plant moves it without dragging, a click on a customer's name
+// moves his whole order; a customer and a plant can be added by hand; what is free in the loods folds out below. 4 the
+// packing slips and invoices (in euro, with the plant passports): what each comes to, every invoice folds open, print
+// them all, the passport stickers, drafts in Outlook. 5 Exact, the one place where anything goes into Exact: the
+// purchase orders from the shipping papers on (Friday), the invoices once the slips are made, every entry as Exact holds it.
 // The desk did the groundwork; Jan changes and moves. Nothing leaves the desk without him.
 import { api, h, icon, fNum, toast, dialog, copy, field } from '../core.js';
 import { spark } from '../charts.js';
 import { weekNav, dLong, dayTime, fKoers } from '../wk.js';
+import { slipPaper } from '../slip.js';
 
-let last = null, slipsOf = null, exactOf = null, ctxRef = null, draftWeek = null;
+let last = null, slipsOf = null, exactOf = null, ctxRef = null, draftWeek = null, slipPapers = new Map();
+const slipOpen = new Set();                       // step 4: the customers whose invoice Jan folded open
 const opened = new Set(), closed = new Set();     // steps (and the loods) Jan opened or closed himself
 const STEPS = [['koers', 'Koers'], ['binnen', 'Binnen'], ['verdelen', 'Verdelen'], ['pakbon', 'Pakbon en factuur'], ['exact', 'Exact']];
 const ALIAS = { tellen: 'binnen', leggen: 'verdelen', check: 'verdelen', controleren: 'verdelen', vrij: 'verdelen' };
@@ -102,7 +105,7 @@ function ship(d, p) {
     </header>
     ${show ? `<div class="tbwrap"><table class="tb cnt"><colgroup><col><col class="cw-b"><col class="cw-e"><col class="cw-g"><col class="cw-u"></colgroup>
       <thead><tr><th>Plant</th><th class="r">Besteld</th><th class="r">${word}</th><th class="c">Geteld</th><th class="c">Kapot</th></tr></thead><tbody>
-      ${f.rows.map(({ r, exp: e, g, u }) => `<tr class="${g !== e || u ? 'is-ch' : ''}" data-row="${r.id}"><td class="cn-p"><b>${h(r.product)} ${h(r.maat)}</b><small>${fNum(r.per_doos)} per doos</small><small class="cn-be">besteld <b>${fNum(r.besteld)}</b> · ${word.toLowerCase()} <b>${fNum(e)}</b> ${delta(e, r.besteld)}</small></td>
+      ${f.rows.map(({ r, exp: e, g, u }) => `<tr class="${g !== e || u ? 'is-ch' : ''}" data-row="${r.id}"><td class="cn-p"><b>${h(r.product)} ${h(r.maat)}</b><small>${fNum(r.per_doos)} per doos${r.door ? ' · door jou toegevoegd' : ''}</small><small class="cn-be">besteld <b>${fNum(r.besteld)}</b> · ${word.toLowerCase()} <b>${fNum(e)}</b> ${delta(e, r.besteld)}</small></td>
         <td class="r num cn-b" data-l="Besteld">${fNum(r.besteld)}</td><td class="r num cn-e" data-l="${word}">${fNum(e)} ${delta(e, r.besteld)}</td>
         <td class="c cn-g" data-l="Geteld">${stepper('g', r, g, `Geteld ${r.product} ${r.maat}`)}</td><td class="c cn-u" data-l="Kapot">${stepper('u', r, u, `Kapot ${r.product} ${r.maat}`)}</td></tr>`).join('')}
       </tbody></table></div>
@@ -151,9 +154,31 @@ async function saveCounts(p) {
 }
 const draftsOf = p => p.regels.filter(r => draft.has(r.id)).map(r => ({ id: r.id, geteld: draft.get(r.id).g, uitval: draft.get(r.id).u }));
 
+// who a plant comes from: every supplier of the week gets a short tag (RC for Finca Río Claro), with the key above the
+// rows; only when there is more than one supplier
+const CORE = /^(Finca|Fincas|Viveros?|Agroexportadora|Exportadora|Agropecuaria|Hacienda|Plantas|Plantaciones|Inversiones|Kwekerij|Nursery|Nurseries)\s+/i;
+const SMALL = new Set(['la', 'las', 'los', 'el', 'de', 'del', 'y', 'the', 'van', 'der', 'den', 'het']);
+function supplierTags(d) {
+  const names = [...new Set(d.partijen.filter(p => p.regels.length).map(p => p.leverancier))], used = new Set(), out = new Map();
+  if (names.length < 2) return out;
+  names.forEach((n, i) => {
+    const core = short(n).replace(CORE, '') || short(n), words = core.split(/\s+/).filter(Boolean);
+    const big = words.filter(w => !SMALL.has(w.toLowerCase()));
+    let t = (big.length > 1 ? big : words).map(w => w[0]).join('').slice(0, 3).toUpperCase();
+    if (t.length < 2) { const c = core.replace(/\s+/g, ''); t = c[0].toUpperCase() + c.slice(1, 2).toLowerCase(); }
+    let x = t, j = 1;
+    while (used.has(x)) x = `${t}${++j}`;
+    used.add(x);
+    out.set(n, { tag: x, naam: short(n), kleur: i % 6 });
+  });
+  return out;
+}
+const tagHtml = (tags, lev) => { const t = tags.get(lev); return t ? `<i class="sp sp${t.kleur}" aria-hidden="true">${h(t.tag)}</i>` : ''; };
+
 // ---------------------------------------------------------------- 3 the hand-out: one row per customer, drag to change
-// Every customer on one row with what he gets, from every batch together, each line a small block. A block drags to
-// another customer or to the loods; a click on it shows − and + and the arrow. What is free folds out below.
+// Every customer on one row with what he gets, from every batch together, each line a small block with the tag of its
+// supplier, in the order the customer got them: a block Jan drags there joins at the end. A block drags to another
+// customer or to the loods (with how many); − and + change it at once. What is free folds out below.
 let dragEnd = 0;                      // when the last drag ended (the click that ends a drag does not move the line)
 const rowOpen = new Set();            // on a phone every customer is one short row; these Jan opened to see his lines
 function board(d) {
@@ -170,24 +195,23 @@ function board(d) {
   const head = too.length ? ['bad', 'warn', `Te veel verdeeld bij ${too.map(r => `${r.product} ${r.maat} (${r.nummer}): ${-r.rest} ${-r.rest === 1 ? 'doos' : 'dozen'}`).join(', ')}. Haal er dozen af of zet ze in de loods.`]
     : free ? ['wait', 'stock', `${fNum(free)} ${free === 1 ? 'doos staat' : 'dozen staan'} nog vrij in de loods: sleep ze naar een klant, of laat ze staan.`]
       : ['ok', 'check', 'Netto nul: elke doos heeft een klant.'];
-  // the batches of the week; with more than one, a customer's lines are grouped by the batch they come from
-  const nrs = [...new Set(ls.map(r => r.nummer))].sort();
-  const multi = nrs.length > 1;
   const bName = nr => { const r = ls.find(x => x.nummer === nr); return `${nr} ${regioName(d, r.regio)}`; };
-  // per customer: what he gets, and what he asked for but does not get
-  const ks = new Map();
+  const tags = supplierTags(d);
+  // per customer: what he gets (in the order he got it), and what he asked for but does not get; and the customers Jan
+  // put in the list himself, with nothing yet
+  const ks = new Map(), extra = new Set((d.extra || []).map(x => x.klant_id));
   const of = (id, naam) => { if (!ks.has(id)) ks.set(id, { klant_id: id, klant: naam, items: [], mist: [] }); return ks.get(id); };
-  for (const r of [...ls].sort((a, b) => a.nummer.localeCompare(b.nummer))) {
-    for (const v of r.verdeling) if (v.dozen > 0 && !out.has(v.klant_id)) of(v.klant_id, v.klant).items.push({ r, v });
-  }
+  ls.forEach((r, i) => { for (const v of r.verdeling) if (v.dozen > 0 && !out.has(v.klant_id)) of(v.klant_id, v.klant).items.push({ r, v, i }); });
+  for (const k of ks.values()) k.items.sort((a, b) => String(a.v.sinds || '').localeCompare(String(b.v.sinds || '')) || a.i - b.i);
   for (const t of d.tekort || []) if (!out.has(t.klant_id) && (ks.has(t.klant_id) || !locked.has(t.klant_id))) of(t.klant_id, t.klant).mist.push(t);
+  for (const x of d.extra || []) if (!out.has(x.klant_id)) of(x.klant_id, x.klant);
   // one line: drags by its grip (with a mouse anywhere but the number); − and + and the number change it at once; a
   // click on the plant moves it without dragging (to another customer or the loods, all or some boxes)
   const chip = (r, v, k, lock) => {
     const what = `${r.product} ${r.maat}`, label = `${k.klant}, ${what}`;
     const ask = Number(d.vraag?.[`${k.klant_id}:${r.product_id}`] || 0), split = k.items.filter(i => i.r.product_id === r.product_id).length > 1;
-    const where = `${ask ? `vroeg ${fNum(ask)}${split ? ' (samen)' : ''}` : 'niet besteld'} · ${bName(r.nummer)} · ${short(r.leverancier)}${v.door === 'jan' ? ' · door jou aangepast' : ''}`;
-    const name = `<span class="cl-p">${h(r.product)} <span class="nw">${h(r.maat)}</span></span>`;
+    const where = `${short(r.leverancier)} · ${bName(r.nummer)} · ${ask ? `vroeg ${fNum(ask)}${split ? ' (samen)' : ''}` : 'niet besteld'}${v.door === 'jan' ? ' · door jou aangepast' : ''}${r.door ? ' · door jou toegevoegd' : ''}`;
+    const name = `<span class="cl-p">${h(r.product)} <span class="nw">${h(r.maat)}</span></span>${tagHtml(tags, r.leverancier)}`;
     if (lock) return `<li class="cl is-locked" title="${h(where)}"><b class="cl-n">${fNum(v.dozen)}</b>${name}</li>`;
     return `<li class="cl${v.door === 'jan' ? ' is-jan' : ''}" data-chip data-r="${r.id}" data-k="${k.klant_id}" data-n="${v.dozen}" data-what="${h(what)}">
       <span class="grip" aria-hidden="true">${icon('grip')}</span><span class="stp xs"><button type="button" class="stp-b" data-act="sh" data-r="${r.id}" data-k="${k.klant_id}" data-d="-1" aria-label="${h(label)}: één doos minder, naar de loods">${icon('minus')}</button><input type="number" inputmode="numeric" min="0" max="9999" value="${v.dozen}" data-share data-r="${r.id}" data-k="${k.klant_id}" aria-label="${h(label)}: dozen"><button type="button" class="stp-b" data-act="sh" data-r="${r.id}" data-k="${k.klant_id}" data-d="1" aria-label="${h(label)}: één doos meer uit de loods"${r.rest <= 0 ? ' disabled' : ''} title="${r.rest > 0 ? 'Eén doos meer, uit de loods' : 'Niets meer vrij van deze regel'}">${icon('plus')}</button></span><button type="button" class="cl-b" data-act="mv" data-r="${r.id}" data-k="${k.klant_id}" data-n="${v.dozen}" data-what="${h(what)}" title="${h(`${where}. Klik om te verplaatsen.`)}">${name}</button>
@@ -196,21 +220,17 @@ function board(d) {
   const row = k => {
     const lock = locked.has(k.klant_id), n = sum(k.items, i => i.v.dozen), asked = Number(d.gevraagd?.[k.klant_id] || 0);
     const jan = k.items.some(i => i.v.door === 'jan');
-    // per batch a line behind its region (with one batch this week, just the lines); what he misses comes last
-    const groups = new Map();
-    const group = r => { if (!groups.has(r.nummer)) groups.set(r.nummer, { nr: r.nummer, regio: r.regio, li: [] }); return groups.get(r.nummer).li; };
-    for (const i of k.items) group(i.r).push(chip(i.r, i.v, k, lock));
-    // what he misses goes with the batch the plant comes in
-    for (const t of k.mist) group(ls.find(r => r.product_id === t.product_id) || ls[0]).push(`<li class="cl-m" title="${h(`vroeg ${t.gevraagd}, krijgt ${t.krijgt}`)}">mist <b>${fNum(t.gevraagd - t.krijgt)}</b> ${h(t.product)}</li>`);
-    const blocks = [...groups.values()].sort((a, b) => a.nr.localeCompare(b.nr)).map(g => (multi ? `<div class="cl-grp"><span class="cl-g" title="${h(bName(g.nr))}">${h(g.regio)}</span><ul class="vk-l">${g.li.join('')}</ul></div>` : `<ul class="vk-l">${g.li.join('')}</ul>`)).join('');
+    // his lines in the order he got them; what he misses comes last; a customer Jan just put in the list has nothing yet
+    const li = [...k.items.map(i => chip(i.r, i.v, k, lock)), ...k.mist.map(t => `<li class="cl-m" title="${h(`vroeg ${t.gevraagd}, krijgt ${t.krijgt}`)}">mist <b>${fNum(t.gevraagd - t.krijgt)}</b> ${h(t.product)}</li>`)];
+    const blocks = `<ul class="vk-l">${li.join('') || '<li class="cl-e">Nog niets. Sleep een plant hierheen, of kies Plant toevoegen bij ⋯.</li>'}</ul>`;
     // folded on a phone: what he gets in one or two lines of text
-    const gist = [...k.items.map(i => `<span class="nw"><b>${fNum(i.v.dozen)}</b> ${h(`${i.r.product} ${i.r.maat}`)}</span>`), ...k.mist.map(t => `<span class="nw t-wait">mist <b>${fNum(t.gevraagd - t.krijgt)}</b> ${h(t.product)}</span>`)].join(' · ');
+    const gist = [...k.items.map(i => `<span class="nw"><b>${fNum(i.v.dozen)}</b> ${h(`${i.r.product} ${i.r.maat}`)}${tagHtml(tags, i.r.leverancier)}</span>`), ...k.mist.map(t => `<span class="nw t-wait">mist <b>${fNum(t.gevraagd - t.krijgt)}</b> ${h(t.product)}</span>`)].join(' · ') || '<span class="muted">nog niets</span>';
     const fold = !rowOpen.has(k.klant_id);
     const tot = `<span class="vr-t1"><b>${fNum(n)}</b> ${n === 1 ? 'doos' : 'dozen'}${asked !== n ? `, <span class="${n < asked ? 't-wait' : ''}">${asked ? `vroeg ${fNum(asked)}` : 'niet besteld'}</span>` : ''}</span>`;
     const state = lock ? `<span class="t-ok">${vp[k.klant_id].hard === 'exact' ? 'in Exact' : 'factuur verstuurd'}</span>`
       : approved.has(k.klant_id) ? '<span class="t-ok" title="Wijzig je hier iets, dan gaat de pakbon weer open.">pakbon akkoord</span>' : jan ? '<span class="vr-j">aangepast</span>' : '';
     const sub = [plaats.get(k.klant_id) ? h(plaats.get(k.klant_id)) : '', tot, state].filter(Boolean).join(' · ');
-    const acts = lock ? '' : `${k.items.length ? `<button type="button" data-act="order" data-k="${k.klant_id}">Bestelling verplaatsen…</button>` : ''}${jan && !approved.has(k.klant_id) ? `<button type="button" data-act="reset" data-k="${k.klant_id}">Terug naar het voorstel</button>` : ''}${approved.has(k.klant_id) ? `<a href="#/pakbon/${k.klant_id}?maandag=${d.maandag}">Pakbon bekijken</a>` : ''}${k.items.length ? `<button type="button" class="danger" data-act="eruit" data-k="${k.klant_id}" data-n="${h(k.klant)}">Eruit deze week</button>` : ''}`;
+    const acts = lock ? '' : `${k.items.length ? `<button type="button" data-act="order" data-k="${k.klant_id}">Bestelling verplaatsen…</button>` : ''}<button type="button" data-act="plant-erbij" data-k="${k.klant_id}">Plant toevoegen…</button>${jan && !approved.has(k.klant_id) ? `<button type="button" data-act="reset" data-k="${k.klant_id}">Terug naar het voorstel</button>` : ''}${approved.has(k.klant_id) ? `<a href="#/pakbon/${k.klant_id}?maandag=${d.maandag}">Pakbon bekijken</a>` : ''}${k.items.length ? `<button type="button" class="danger" data-act="eruit" data-k="${k.klant_id}" data-n="${h(k.klant)}">Eruit deze week</button>` : extra.has(k.klant_id) && !k.mist.length ? `<button type="button" class="danger" data-act="klant-weg" data-k="${k.klant_id}">Uit de lijst</button>` : ''}`;
     // his name opens his order: all of it (or some lines) to another customer or the loods in one go
     const nm = lock ? `<a class="vr-nm" href="#/pakbon/${k.klant_id}?maandag=${d.maandag}" title="${vp[k.klant_id].hard === 'exact' ? 'Deze factuur staat al in Exact.' : 'Deze factuur is al verstuurd.'} Wijzigen kan hier niet meer.">${h(k.klant)}</a>`
       : k.items.length ? `<button type="button" class="vr-nm" data-act="order" data-k="${k.klant_id}" title="${h(`Bestelling van ${k.klant}: verplaatsen naar een andere klant of de loods`)}">${h(k.klant)}</button>` : `<b>${h(k.klant)}</b>`;
@@ -227,7 +247,7 @@ function board(d) {
     const s = (sug.get(r.id) || [])[0], what = `${r.product} ${r.maat}`;
     return `<li class="cl is-free" data-chip data-r="${r.id}" data-k="" data-n="${r.rest}" data-what="${h(what)}">
       <span class="grip" aria-hidden="true">${icon('grip')}</span><button type="button" class="cl-b" data-act="mv" data-r="${r.id}" data-k="" data-n="${r.rest}" data-what="${h(what)}" title="Kies zelf naar wie en hoeveel"><b class="cl-n">${fNum(r.rest)}</b><span class="cl-p">${h(r.product)} <span class="nw">${h(r.maat)}</span></span></button>
-      <small class="cl-s">${multi ? `${h(r.regio)} · ` : ''}${h(short(r.leverancier))}</small>
+      <small class="cl-s">${tagHtml(tags, r.leverancier)}${h(short(r.leverancier))} · ${h(r.nummer)}${r.door ? ' · door jou toegevoegd' : ''}</small>
       ${s ? `<span class="cl-x"><button type="button" class="vk-x" data-act="give" data-r="${r.id}" data-k="${s.klant_id}" data-n="${s.dozen || r.rest}">${(s.dozen || r.rest) < r.rest ? `${fNum(s.dozen)} aan` : 'Aan'} ${h(short(s.klant))}</button><small>${h(s.reden)}</small></span>` : ''}
     </li>`;
   };
@@ -237,11 +257,11 @@ function board(d) {
       ${free ? `<ul class="ld-l">${over.map(freeLine).join('')}</ul>` : '<p class="small muted ld-e">Niets vrij: elke doos heeft een klant.</p>'}
     </details>`;
   return `<div class="nz ${head[0]}">${icon(head[1])}<div><p><b>${h(head[2])}</b></p>${allIn ? '' : '<p class="nz-sub">Nog niet alles is binnen: dit is volgens de papieren, tot alle zendingen zijn afgevinkt.</p>'}</div></div>
-    <div class="vd-bar"><p class="small muted"><span class="vd-g">${icon('grip')}</span><span class="vd-h1">Pas een aantal meteen aan met − en +, of typ het. Sleep een plant naar een andere klant of naar de loods, of klik op de plant om hem te verplaatsen. Klik op de naam van een klant voor zijn hele bestelling.</span><span class="vd-h2">Tik op een klant voor zijn regels: − en + voor het aantal, sleep aan ${icon('grip')} naar een andere klant of de loods, of tik op de plant om hem te verplaatsen.</span></p>
-      <span class="vd-a"><button type="button" class="btn btn-sm btn-line" data-act="print">${icon('file')}Lijst printen voor de hal</button>${anyJan ? '<button type="button" class="btn btn-sm btn-ghost" data-act="reset-all">Alles terug naar het voorstel</button>' : ''}</span></div>
-    ${multi ? `<p class="vd-leg">${nrs.map(nr => { const r = ls.find(x => x.nummer === nr); return `<span><i class="cl-g">${h(r.regio)}</i>${h(bName(nr))} · ${fNum(sum(ls.filter(x => x.nummer === nr), x => x.avail))} dozen</span>`; }).join('')}</p>` : ''}
+    <div class="vd-bar"><p class="small muted"><span class="vd-g">${icon('grip')}</span><span class="vd-h1">Pas een aantal meteen aan met − en +, of typ het. Sleep een plant naar een andere klant of naar de loods en kies hoeveel; hij komt achteraan. Klik op de naam van een klant voor zijn hele bestelling.</span><span class="vd-h2">Tik op een klant voor zijn regels: − en + voor het aantal, sleep aan ${icon('grip')} naar een andere klant of de loods en kies hoeveel, of tik op de plant om hem te verplaatsen.</span></p>
+      <span class="vd-a"><button type="button" class="btn btn-sm btn-line" data-act="plant-erbij">${icon('plus')}Plant toevoegen</button><button type="button" class="btn btn-sm btn-line" data-act="print">${icon('file')}Lijst printen voor de hal</button>${anyJan ? '<button type="button" class="btn btn-sm btn-ghost" data-act="reset-all">Alles terug naar het voorstel</button>' : ''}</span></div>
+    ${tags.size ? `<p class="vd-leg">${[...tags].map(([n, t]) => { const xs = ls.filter(r => r.leverancier === n), nr = [...new Set(xs.map(r => r.nummer))]; return `<span><i class="sp sp${t.kleur}">${h(t.tag)}</i>${h(t.naam)} <small>${h(nr.join(', '))} ${h(regioName(d, xs[0].regio))} · ${fNum(sum(xs, x => x.avail))} dozen</small></span>`; }).join('')}</p>` : ''}
     <div class="vt">${rows.map(row).join('')}
-      <div class="vr vr-new" data-drop="ander" role="note">${icon('plus')}<span><b>Andere klant</b> <small>sleep een regel hierheen voor een klant die hier niet staat</small></span></div></div>
+      <div class="vr vr-new" data-drop="ander"><button type="button" class="vr-add" data-act="klant-erbij">${icon('plus')}<b>Klant toevoegen</b></button><small>of sleep een plant hierheen voor een klant die er nog niet staat</small></div></div>
     ${loods}
     ${d.eruit.length ? `<div class="outk"><h3 class="h3s">Eruit deze week</h3>${d.eruit.map(x => `<div class="outk-i"><span><b>${h(x.klant)}</b> <small>vroeg ${fNum(x.gevraagd)} dozen</small></span>
       <button type="button" class="btn btn-sm btn-line" data-act="reset" data-k="${x.klant_id}">Terugzetten</button></div>`).join('')}</div>` : ''}
@@ -287,8 +307,9 @@ function inList(d) {
 }
 
 // ---------------------------------------------------------------- 4 packing slip and invoice, drafts in Outlook
-// The week's slips in one place: make them, what each comes to, print them all, put them in Outlook. A click on a
-// customer opens his slip on its own page (approve, the pdf, the mail, reopen).
+// The week's slips in one place: make them, what each comes to, print them all with the passport stickers, put them in
+// Outlook. A click on a customer folds his invoice open; his own page (approve him alone, the pdf, the mail, reopen) is
+// one click further.
 function slipsStep(d, s, st) {
   if (!s) return '<p class="empty">De pakbonnen laden…</p>';
   const list = s.slips.filter(x => x.regels.length);
@@ -311,13 +332,14 @@ function slipsStep(d, s, st) {
     </div>
     ${fix.length ? `<div class="warnbox wait">${icon('info')}<span>${fix.join(' ')} <a href="#/koppelingen?deel=pakbon">Invullen bij Koppelingen</a></span></div>` : ''}
     <ul class="mslips">${list.map(x => {
-      const ok = x.status === 'akkoord', c = x.concept;
-      return `<li><a href="#/pakbon/${x.klant_id}?maandag=${d.maandag}"><b>${h(x.klant)}</b></a><span class="mslips-a num">${amount(x)}</span>
+      const ok = x.status === 'akkoord', c = x.concept, open = slipOpen.has(x.klant_id), paper = slipPapers.get(x.klant_id);
+      return `<li class="${open ? 'is-open' : ''}"><button type="button" class="mslips-k" data-act="slip-open" data-k="${x.klant_id}" aria-expanded="${open}" title="${open ? 'Factuur dichtklappen' : 'Factuur openklappen'}"><span class="mslips-c" aria-hidden="true">${icon('back')}</span><b>${h(x.klant)}</b></button><span class="mslips-a num">${amount(x)}</span>
         <span class="mslips-s">${ok ? `<span class="chip ok">${icon('check')}${h(x.pakbon.nummer)}</span>${c && c.status === 'verstuurd' ? `<span class="chip ok">${icon('mail')}verstuurd</span>` : c && c.status === 'in_outlook' ? `<span class="chip brass">${icon('mail')}in Outlook</span>` : `<a class="chip dash" href="/api/week/pakbonnen/${x.pakbon.id}/eml">${icon('out')}Open in Outlook</a>`}`
-          : x.status === 'klaar' ? '<span class="chip info">klaar</span>' : `<span class="chip wait" title="${h(x.reden || '')}">${icon('clock')}wacht</span>`}</span></li>`;
+          : x.status === 'klaar' ? '<span class="chip info">klaar</span>' : `<span class="chip wait" title="${h(x.reden || '')}">${icon('clock')}wacht</span>`}</span>
+        ${open ? `<div class="mslips-x">${paper ? `${slipPaper(paper)}<p class="mslips-f"><a class="btn btn-sm btn-line" href="#/pakbon/${x.klant_id}?maandag=${d.maandag}">${icon('file')}Pakbon openen</a><span class="small muted">Daar: akkoord voor alleen deze klant, de pdf, de mail en heropenen.</span></p>` : '<p class="empty">De factuur laden…</p>'}</div>` : ''}</li>`;
     }).join('')}</ul>
     <div class="mslips-t"><span class="small">Samen <b>${fNum(sum(list, x => x.dozen))}</b> dozen · <b>${d.koers ? money(sum(list, x => x.totaal)) : '–'}</b> excl. btw</span>
-      <span class="acts-row">${done.length ? `<a class="btn btn-sm btn-line" href="/api/week/weken/${d.maandag}/pakbonnen.pdf" target="_blank" rel="noopener">${icon('file')}Alles printen</a>` : ''}${outlook && toOutlook.length ? `<button type="button" class="btn btn-sm btn-line" data-act="outlook-all">${icon('mail')}${toOutlook.length} in Outlook zetten</button>` : ''}</span></div>`;
+      <span class="acts-row">${done.length ? `<a class="btn btn-sm btn-line" href="/api/week/weken/${d.maandag}/pakbonnen.pdf" target="_blank" rel="noopener">${icon('file')}Alles printen</a><a class="btn btn-sm btn-line" href="/api/week/weken/${d.maandag}/paspoorten.pdf" target="_blank" rel="noopener" title="Eén sticker per doos (100 × 50 mm) met het plantenpaspoort, voor alle pakbonnen die akkoord zijn. Nu als pdf voor de printer; later rechtstreeks naar de stickerprinter.">${icon('tag')}Stickers plantenpaspoort</a>` : ''}${outlook && toOutlook.length ? `<button type="button" class="btn btn-sm btn-line" data-act="outlook-all">${icon('mail')}${toOutlook.length} in Outlook zetten</button>` : ''}</span></div>`;
 }
 
 // ---------------------------------------------------------------- 5 Exact: every entry as Exact holds it
@@ -416,6 +438,9 @@ export async function render(params, query) {
   const openKey = k => !closed.has(k) && (k === up || opened.has(k) || (want && (ALIAS[want] || want) === k));
   // the overview from Exact only when that step is open: it reads the whole year
   exactOf = openKey('exact') && forExact(d, s).all ? await api(`/week/maandag/exact?maandag=${d.maandag}`).catch(() => null) : null;
+  // the invoices Jan folded open in step 4
+  const fold = openKey('pakbon') && s ? [...slipOpen].filter(k => s.slips.some(x => x.klant_id === k && x.regels.length)) : [];
+  slipPapers = new Map(await Promise.all(fold.map(k => api(`/week/pakbonnen/klant/${k}?maandag=${d.maandag}`).then(x => [k, x]).catch(() => [k, null]))));
   const body = { koers: () => rate(d), binnen: () => arrivals(d), verdelen: () => board(d), pakbon: () => slipsStep(d, s, st), exact: () => exactStep(d, s, exactOf) };
   const early = d.vandaag < d.maandag;
   return `<div class="page wk monday">
@@ -501,7 +526,7 @@ function orderDialog(k) {
   const d = last, locked = fixed(d), name = nameOf(k);
   const mine = lines(d).flatMap(r => r.verdeling.filter(v => v.klant_id === k && v.dozen > 0).map(v => ({ r, n: v.dozen })));
   if (!mine.length) { toast(`${name} krijgt deze week niets van wat er binnen is.`); return; }
-  const total = sum(mine, x => x.n), multi = new Set(lines(d).map(r => r.nummer)).size > 1;
+  const total = sum(mine, x => x.n), multi = supplierTags(d).size > 0;
   const thisWeek = new Set([...d.klanten.map(x => x.klant_id), ...Object.keys(d.gevraagd || {}).map(Number)]);
   const opt = x => `<option value="${x.id}">${optName(d, x)}</option>`;
   const all = (d.alleKlanten || []).filter(x => x.id !== k && !locked.has(x.id));
@@ -510,7 +535,7 @@ function orderDialog(k) {
     title: `Bestelling van ${name}`, ok: 'Verplaatsen',
     body: `<p class="small muted" style="margin-bottom:10px">Hij krijgt ${fNum(total)} ${total === 1 ? 'doos' : 'dozen'}. Wil hij ze niet meer, of moeten ze naar een ander? Kies waarheen, en vink uit wat hij wel houdt.</p>
       <label class="f">Naar<select name="naar"><option value="loods">De loods (vrij houden)</option>${week.length ? `<optgroup label="Klanten van deze week">${week.map(opt).join('')}</optgroup>` : ''}${rest.length ? `<optgroup label="Andere klanten">${rest.map(opt).join('')}</optgroup>` : ''}</select></label>
-      <fieldset class="od"><legend>Wat gaat er weg</legend>${mine.map(({ r, n }) => `<label class="od-i"><input type="checkbox" name="r" value="${r.id}" checked><span><b>${fNum(n)}</b> ${h(r.product)} ${h(r.maat)}${multi ? ` <small>${h(r.regio)} · ${h(r.nummer)}</small>` : ''}</span></label>`).join('')}</fieldset>
+      <fieldset class="od"><legend>Wat gaat er weg</legend>${mine.map(({ r, n }) => `<label class="od-i"><input type="checkbox" name="r" value="${r.id}" checked><span><b>${fNum(n)}</b> ${h(r.product)} ${h(r.maat)}${multi ? ` <small>${h(short(r.leverancier))} · ${h(r.nummer)}</small>` : ''}</span></label>`).join('')}</fieldset>
       <label class="od-i od-af"><input type="checkbox" name="af" value="1" checked><span>Hij wil ze niet meer: ook van zijn bestelling af <small>Anders staat hij als tekort.</small></span></label>${reopenNote(d)}`,
     onOk: async (v, dlg) => {
       const ids = [...dlg.querySelectorAll('input[name="r"]:checked')].map(x => Number(x.value));
@@ -547,7 +572,7 @@ function bindDnd() {
     if (ctl && !ctl.classList.contains('cl-b')) return;     // the block itself drags; its − + and arrow do not
     if (e.pointerType !== 'mouse' && !e.target.closest('.grip')) return;
     if (e.pointerType === 'mouse') e.preventDefault();
-    dnd = { chip, id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, on: false };
+    dnd = { chip, id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, on: false, mouse: e.pointerType === 'mouse' };
   });
   document.addEventListener('pointermove', e => {
     if (!dnd || e.pointerId !== dnd.id) return;
@@ -619,20 +644,125 @@ function endDrag(drop) {
   x.ghost?.remove(); x.bar?.remove(); x.over?.classList.remove('is-over');
   x.chip.classList.remove('is-dragging'); document.body.classList.remove('dnd-on');
   if (x.on) dragEnd = performance.now();     // the click that ends a drag does not open the line
-  if (drop && x.on && x.over) dropOn(x.chip, x.over).catch(e => { toast(e.message); ctxRef.refresh(); });
+  if (drop && x.on && x.over) dropOn(x.chip, x.over, { x: x.x, y: x.y, mouse: x.mouse }).catch(e => { toast(e.message); ctxRef.refresh(); });
 }
-async function dropOn(chip, zone) {
+async function dropOn(chip, zone, at) {
   const r = Number(chip.dataset.r), van = Number(chip.dataset.k) || null, n = Number(chip.dataset.n), what = chip.dataset.what;
   if (zone.dataset.drop === 'ander') return moveDialog({ r, van, n, what });
   const naar = zone.dataset.drop === 'klant' ? Number(zone.dataset.k) : null;
   if (van === naar) return;
-  // the line moves at once; the desk saves it and draws the hand-out again
+  // more than one box: how many go (all of them, unless Jan says fewer)
+  const dz = n > 1 ? await askCount({ n, what, naar, r, ...at }) : n;
+  if (!dz) return;
+  // all of it moves at once, to the end of the customer's row; the desk saves it and draws the hand-out again
   const list = naar ? zone.querySelector('.vk-l') : null;
-  if (list) list.append(chip); else chip.remove();
+  if (dz === n) { if (list) list.append(chip); else chip.remove(); }
   const heropen = await reopenFirst([van, naar]);
   if (heropen === null) return;
-  const out = await move({ regel_id: r, van, naar, heropen });
+  const out = await move({ regel_id: r, van, naar, dozen: dz, heropen });
   await moved(out, { r, van, naar, what, heropen });
+}
+// A small box where the boxes were let go: how many of them go. All of them, or what the customer misses of this plant;
+// Enter moves, Escape or a click elsewhere leaves everything where it was.
+function askCount({ n, what, naar, r, x, y, mouse }) {
+  return new Promise(resolve => {
+    document.querySelector('.qpop')?.remove();
+    const line = lines(last).find(l => l.id === r);
+    const t = naar && line ? (last.tekort || []).find(m => m.klant_id === naar && m.product_id === line.product_id) : null;
+    const miss = t ? t.gevraagd - t.krijgt : 0, def = miss > 0 && miss < n ? miss : n;
+    const pop = document.createElement('div');
+    pop.className = 'qpop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', `Hoeveel dozen ${what}`);
+    pop.innerHTML = `<p><b>${h(what)}</b> naar ${naar ? h(nameOf(naar)) : 'de loods'}</p>
+      <div class="qpop-r"><span class="stp"><button type="button" class="stp-b" data-q="-1" aria-label="Eén doos minder">${icon('minus')}</button><input type="number" inputmode="numeric" min="1" max="${n}" value="${def}" aria-label="Hoeveel dozen"><button type="button" class="stp-b" data-q="1" aria-label="Eén doos meer">${icon('plus')}</button></span>
+        <span class="small muted">van de ${fNum(n)}${miss > 0 ? `; hij mist er ${fNum(miss)}` : ''}</span></div>
+      <div class="qpop-a"><button type="button" class="btn btn-sm btn-leaf" data-q="ok">Verplaats</button>${def < n ? `<button type="button" class="btn btn-sm btn-line" data-q="all">Alle ${fNum(n)}</button>` : ''}<button type="button" class="lnk small" data-q="no">Annuleer</button></div>`;
+    document.body.append(pop);
+    const w = pop.offsetWidth, ht = pop.offsetHeight;
+    pop.style.left = `${Math.max(8, Math.min(x - w / 2, innerWidth - w - 8))}px`;
+    pop.style.top = `${y + 16 + ht < innerHeight - 8 ? y + 16 : Math.max(8, y - ht - 16)}px`;
+    const inp = pop.querySelector('input');
+    const val = () => { const v = Math.round(Number(inp.value)); return v >= 1 && v <= n ? v : null; };
+    const done = v => { pop.remove(); document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', key, true); resolve(v); };
+    const away = e => { if (!pop.contains(e.target)) done(null); };
+    const key = e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); }
+      else if (e.key === 'Enter') { e.preventDefault(); const v = val(); if (v) done(v); else inp.focus(); }
+    };
+    pop.addEventListener('click', e => {
+      const b = e.target.closest('[data-q]');
+      if (!b) return;
+      const q = b.dataset.q;
+      if (q === 'no') done(null);
+      else if (q === 'all') done(n);
+      else if (q === 'ok') { const v = val(); if (v) done(v); else { inp.setAttribute('aria-invalid', 'true'); inp.focus(); } }
+      else inp.value = Math.max(1, Math.min(n, (val() || def) + Number(q)));
+    });
+    setTimeout(() => { document.addEventListener('pointerdown', away, true); document.addEventListener('keydown', key, true); }, 0);
+    if (mouse) { inp.focus(); inp.select(); } else pop.querySelector('[data-q="ok"]').focus();
+  });
+}
+
+// ---------------------------------------------------------------- a customer or a plant by hand
+// A customer in the list before he gets anything: then Jan drags plants to him, or adds one.
+function klantDialog() {
+  const d = last;
+  const shown = new Set([...lines(d).flatMap(r => r.verdeling.filter(v => v.dozen > 0).map(v => v.klant_id)), ...(d.tekort || []).map(t => t.klant_id), ...(d.extra || []).map(x => x.klant_id)]);
+  const out = new Set(d.eruit.map(x => x.klant_id));
+  const free = (d.alleKlanten || []).filter(k => !shown.has(k.id) && !out.has(k.id));
+  if (!free.length) { toast('Alle klanten staan er al bij.'); return; }
+  dialog({
+    title: 'Klant toevoegen', ok: 'Toevoegen',
+    body: `<p class="small muted" style="margin-bottom:10px">Hij komt in de lijst, nog zonder planten. Sleep er daarna een plant naartoe, of kies Plant toevoegen bij ⋯ achter zijn naam.</p>
+      <label class="f">Klant<select name="klant">${free.map(k => `<option value="${k.id}">${h(k.naam)}${k.plaats ? ` · ${h(k.plaats)}` : ''}</option>`).join('')}</select></label>
+      ${d.eruit.length ? '<p class="small faint">Staat hij bij Eruit deze week? Zet hem daar terug.</p>' : ''}
+      <p class="small faint">Een nieuwe klant maak je eerst aan bij <a href="#/handel?deel=klanten">Bestellen en relaties, Klanten</a>.</p>`,
+    onOk: async v => {
+      const k = Number(v.klant);
+      await api(`/week/weken/${d.maandag}/klanten`, { method: 'POST', body: { klant_id: k } });
+      opened.add('verdelen');
+      toast(`${nameOf(k)} staat erbij. Sleep er een plant naartoe.`);
+      await ctxRef.refresh();
+    },
+  });
+}
+// A plant the papers did not show (the desk read them wrong, or something extra came along): on a shipment as counted,
+// free in the loods (the desk then gives it to who asked for it) or straight to a customer. Undo takes it away again.
+function plantDialog(k = null) {
+  const d = last, ps = d.partijen, prods = d.producten || [], locked = fixed(d);
+  if (!ps.length) { toast('Er is deze week nog geen zending om een plant aan toe te voegen.'); return; }
+  const thisWeek = new Set([...d.klanten.map(x => x.klant_id), ...Object.keys(d.gevraagd || {}).map(Number), ...(d.extra || []).map(x => x.klant_id)]);
+  const opt = x => `<option value="${x.id}"${x.id === k ? ' selected' : ''}>${optName(d, x)}</option>`;
+  const all = (d.alleKlanten || []).filter(x => !locked.has(x.id));
+  const week = all.filter(x => thisWeek.has(x.id)), rest = all.filter(x => !thisWeek.has(x.id));
+  dialog({
+    title: k ? `Plant toevoegen voor ${nameOf(k)}` : 'Plant toevoegen', ok: 'Toevoegen',
+    body: `<p class="small muted" style="margin-bottom:10px">Voor een plant die niet op de papieren stond: de desk las ze verkeerd, of er kwam iets extra mee. Hij komt op de zending als geteld, met Besteld 0.</p>
+      <label class="f">Zending<select name="partij">${ps.map(p => `<option value="${p.id}">${h(short(p.leverancier))} · ${h(p.nummer)} ${h(regioName(d, p.regio))}</option>`).join('')}</select></label>
+      <label class="f">Plant<select name="product"><option value="">Kies een plant</option>${prods.map(x => `<option value="${x.id}">${h(x.naam)} ${h(x.maat)}</option>`).join('')}</select></label>
+      <div class="f3"><label class="f">Dozen<input type="number" name="dozen" inputmode="numeric" min="1" max="9999" required></label>
+        <label class="f">Stuks per doos<input type="number" name="per_doos" inputmode="numeric" min="1" placeholder="zoals altijd"></label>
+        <label class="f">Inkoop per stuk ($)<input type="text" name="prijs_usd" inputmode="decimal" placeholder="zoals altijd"></label></div>
+      <label class="f">Naar<select name="naar"><option value="loods">De loods: vrij, de desk geeft hem aan wie erom vroeg</option>${week.length ? `<optgroup label="Klanten van deze week">${week.map(opt).join('')}</optgroup>` : ''}${rest.length ? `<optgroup label="Andere klanten">${rest.map(opt).join('')}</optgroup>` : ''}</select></label>${reopenNote(d)}`,
+    onOk: async v => {
+      if (!v.product) throw new Error('Kies een plant.');
+      const naar = v.naar === 'loods' ? null : Number(v.naar);
+      const heropen = naar ? approvedIn(d, [naar]).length > 0 : false;
+      const out = await api(`/week/partijen/${v.partij}/regels`, { method: 'POST', body: { product_id: Number(v.product), dozen: v.dozen, per_doos: v.per_doos, prijs_usd: v.prijs_usd, klant_id: naar, heropen } });
+      opened.add('verdelen');
+      toast(`${fNum(out.dozen)} ${out.dozen === 1 ? 'doos' : 'dozen'} ${out.product} op ${out.nummer} (${short(out.leverancier)})${naar ? `, naar ${nameOf(naar)}` : ', in de loods'}.${heropen ? ' De pakbon is weer open: maak hem opnieuw bij stap 4.' : ''}`, {
+        label: 'Ongedaan maken',
+        run: () => api(`/week/partij-regels/${out.id}`, { method: 'DELETE' }).then(() => { toast('Weggehaald.'); opened.add('verdelen'); ctxRef.refresh(); }).catch(x => toast(x.message)),
+      });
+      await ctxRef.refresh();
+    },
+  });
+  // the usual pieces per box and purchase price of the chosen plant, as a hint
+  const dlg = document.getElementById('dlg'), sel = dlg.querySelector('select[name="product"]');
+  sel.addEventListener('change', () => {
+    const x = prods.find(p => p.id === Number(sel.value));
+    dlg.querySelector('input[name="per_doos"]').placeholder = x ? `${x.per_doos}, zoals altijd` : 'zoals altijd';
+    dlg.querySelector('input[name="prijs_usd"]').placeholder = x && x.inkoop_usd != null ? `${String(x.inkoop_usd).replace('.', ',')}, zoals altijd` : 'zoals altijd';
+  });
 }
 
 export function mount(ctx) {
@@ -826,6 +956,20 @@ export const actions = {
       },
     });
   },
+  'slip-open': (el, ctx) => {
+    const k = Number(el.dataset.k);
+    if (slipOpen.has(k)) slipOpen.delete(k); else slipOpen.add(k);
+    opened.add('pakbon');
+    return ctx.refresh();
+  },
+  'klant-erbij': () => klantDialog(),
+  'klant-weg': async (el, ctx) => {
+    const k = Number(el.dataset.k);
+    await api(`/week/weken/${last.maandag}/klanten/${k}`, { method: 'DELETE' });
+    opened.add('verdelen'); toast(`${nameOf(k)} staat niet meer in de lijst.`);
+    ctx.refresh();
+  },
+  'plant-erbij': el => plantDialog(Number(el.dataset.k) || null),
   'outlook-all': async (el, ctx) => {
     el.disabled = true;
     const r = await api('/week/pakbonnen/outlook', { method: 'POST', body: { maandag: last.maandag } }).catch(x => { el.disabled = false; throw x; });

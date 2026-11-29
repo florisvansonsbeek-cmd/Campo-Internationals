@@ -759,13 +759,22 @@ table.tb.ksrc td{vertical-align:top}
 #mon-pakbon>.body{container-type:inline-size}
 .mslips{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
 .mslips li{display:grid;grid-template-columns:minmax(0,1fr) 112px 300px;align-items:center;gap:6px 14px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
-.mslips li a b{color:var(--ink)}
+.mslips-k{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:4px 6px 4px 0;border:0;background:none;font:inherit;text-align:left;color:var(--ink);cursor:pointer;justify-self:start}
+.mslips-k b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mslips-k:hover b{text-decoration:underline;text-underline-offset:2px}
+.mslips-c{display:grid;place-items:center;width:20px;height:20px;flex:none;color:var(--ink-3)}
+.mslips-c svg{width:14px;height:14px;transform:rotate(180deg);transition:transform .15s}
+.mslips li.is-open .mslips-c svg{transform:rotate(-90deg)}
+.mslips-x{grid-column:1/-1;display:grid;gap:10px;padding:6px 0 10px 26px;min-width:0}
+.mslips-x .paper{box-shadow:none;max-width:860px}
+.mslips-f{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0}
 .mslips-a{text-align:right;color:var(--ink-2)}
 .mslips-s{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
 .mslips-s a.chip{text-decoration:none}
 .mslips-t{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;padding-top:10px}
 .mslips-t .acts-row{margin:0}
 @container (max-width:620px){
+  .mslips-x{padding-left:0}
   .mslips li{grid-template-columns:minmax(0,1fr) auto}
   .mslips-s{grid-column:1/-1;justify-content:flex-start}
 }
@@ -1039,9 +1048,14 @@ table.cnt tr.is-ch{background:var(--o-bg)}
 .vd-bar p svg{width:15px;height:15px;vertical-align:-3px}
 .vd-g{display:inline-block;margin-right:4px;color:var(--ink-3)}
 .vd-a{display:flex;flex-wrap:wrap;gap:8px}
-.vd-leg{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 8px;font-size:12.5px;color:var(--ink-3)}
+.vd-leg{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 8px;font-size:12.5px;color:var(--ink-2)}
 .vd-leg span{display:inline-flex;align-items:center;gap:6px}
-.cl-g{display:inline-grid;place-items:center;min-width:26px;height:20px;padding:0 5px;border-radius:4px;background:var(--paper-2);font:700 10.5px/1 var(--sans);font-style:normal;letter-spacing:.05em;color:var(--ink-2);list-style:none}
+.vd-leg small{font-size:12px;color:var(--ink-3)}
+.vd-leg .sp{margin:0}
+/* who a plant comes from: a small tag per supplier of the week, the key above the rows */
+.sp{display:inline-grid;place-items:center;min-width:20px;height:16px;padding:0 3px;margin-left:6px;border-radius:3px;font:700 9.5px/1 var(--sans);font-style:normal;letter-spacing:.03em;vertical-align:1px;flex:none;align-self:center}
+.sp0{background:#dcebdf;color:#1d5130}.sp1{background:#f1e4cb;color:#74500c}.sp2{background:#dde7f3;color:#22477a}
+.sp3{background:#f0dfe7;color:#78294f}.sp4{background:#e3e6e1;color:#3a443d}.sp5{background:#e6e0f2;color:#48367a}
 /* the list: the customer (with how many under his name), his lines, a menu */
 #mon-verdelen>.body{container-type:inline-size}
 .vt{border:1px solid var(--line-2);border-radius:7px;background:var(--sheet)}
@@ -1067,16 +1081,27 @@ table.cnt tr.is-ch{background:var(--o-bg)}
 .od-af{padding:4px 2px}
 .od-af small{display:block}
 .vr-l{grid-area:l;display:grid;gap:4px;min-width:0}
-.cl-grp{display:flex;align-items:flex-start;gap:6px;min-width:0}
-.cl-grp>.cl-g{flex:none;margin-top:6px}
 .vr .vk-l{display:flex;flex-wrap:wrap;align-items:center;gap:4px 5px;flex:1;min-width:0;margin:0;padding:0;list-style:none}
 .vr.is-locked{background:var(--paper)}
 .vr.is-locked .vr-k b{color:var(--ink-2)}
 .vr.is-over{background:var(--leaf-bg);box-shadow:inset 0 0 0 2px var(--leaf)}
-.vr-new{display:flex;align-items:center;gap:8px;min-height:40px;padding:6px 12px;font-size:13px;color:var(--ink-3);background:var(--paper)}
+.vr-new{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:40px;padding:6px 12px;font-size:13px;color:var(--ink-3);background:var(--paper)}
 .vr-new svg{width:16px;height:16px;flex:none}
-.vr-new b{color:var(--ink-2)}
 .vr-new small{font-size:12.5px}
+.vr-add{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:4px 10px 4px 8px;border:1px dashed var(--line-2);border-radius:6px;background:var(--sheet);font:inherit;font-size:13px;color:var(--ink-2);cursor:pointer}
+.vr-add:hover{border-color:var(--leaf);color:var(--leaf)}
+.vr-add b{color:inherit}
+/* a customer with nothing yet */
+.cl-e{display:inline-flex;align-items:center;min-height:30px;padding:4px 10px;border:1px dashed var(--line-2);border-radius:6px;font-size:12.5px;color:var(--ink-3);list-style:none}
+/* how many boxes go: the small box where they were let go */
+.qpop{position:fixed;z-index:80;display:grid;gap:8px;width:min(300px,calc(100vw - 16px));padding:12px 14px;border:1px solid var(--line-2);border-radius:9px;background:var(--sheet);box-shadow:0 10px 30px rgba(20,30,24,.18),var(--shadow);font-size:13.5px}
+.qpop p{margin:0;line-height:1.35}
+.qpop-r{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.qpop .stp input{width:56px}
+.qpop-a{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+/* three short fields in a row in a dialog */
+.f3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 10px}
+@media (max-width:520px){.f3{grid-template-columns:minmax(0,1fr)}}
 /* a customer's menu: his whole order, back to the proposal, out this week */
 .vr-m{grid-area:m;position:relative;justify-self:end}
 .vr-m>summary{display:grid;place-items:center;width:30px;height:30px;border-radius:5px;color:var(--ink-3);cursor:pointer;list-style:none}
@@ -1123,7 +1148,6 @@ table.cnt tr.is-ch{background:var(--o-bg)}
   .cl .stp.xs .stp-b svg{width:14px;height:14px}
   .cl .stp.xs input{width:38px}
   .cl-m{min-height:38px}
-  .cl-grp>.cl-g{margin-top:9px}
 }
 /* narrower (a tablet): the lines under the name, the full width */
 .vr-t,.vr-sum,.vd-h2{display:none}

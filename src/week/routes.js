@@ -7,7 +7,7 @@ import { addDays, focusMonday, isMonday, isoWeek, mondayOf, today, passed, r2, s
 import {
   weekData, syncProposal, setAllocation, resetAllocation, setRate, countBoxes, uncount, approveSlips, reopenSlip, markSlipsExact, markPartijExact,
   orderBook, addOrder, copyPrevious, placeOrders, updateLine, setStage, updatePartij, overview, badges, company, DEFAULT_COMPANY, weekTasks, deviations, proposeBatchNumber, markArrived, excludeCustomer, markChecked,
-  moveBoxes, moveMany, setShare } from './model.js';
+  moveBoxes, moveMany, setShare, addWeekCustomer, removeWeekCustomer, addLine, removeLine } from './model.js';
 import { slipDoc, slipPdfById, slipConcept } from './mail.js';
 import { customerList, customerDetail, yearData } from './stats.js';
 import { yearWorkbook, sheetRows } from './excel.js';
@@ -18,7 +18,7 @@ import { relations, customerAnalysis, supplierStat, supplierHistory, deals, onTh
 import { rules } from './rules.js';
 import { archiveTree, archiveZip, documentText, offerText, backupZip, databaseLists, DB_SIZE_SQL, sizeNl } from './archief.js';
 import { exactStatus, exactCan, exactPush, exactCheck, exactImport, exactImportRemove, exactSettings, saveExactSettings, exactDisconnect, exactWeek } from '../exact.js';
-import { slipPdf } from './docs.js';
+import { slipPdf, stickersPdf } from './docs.js';
 
 export const week = express.Router();
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -286,11 +286,14 @@ week.get('/maandag', wrap(async (req, res) => {
     vraag: Object.fromEntries(asked),     // "klant:product" → dozen he asked for this week
     eruit: outIds.map(({ k, os }) => ({ klant_id: k, klant: d.K.get(k)?.naam || '?', plaats: d.K.get(k)?.plaats || '', gevraagd: sum(os, o => o.dozen) })),
     partijen: d.partijen.map(p => ({ id: p.id, nummer: p.nummer, regio: p.regio, leverancier: p.leverancier, plaats: p.lev_plaats, binnen_op: p.binnen_op, stage: p.stage, docsIn: passed(p.verzonden_op), exact: p.exact, akkoord: usedBy.get(p.id) || [],
-      regels: p.regels.map(r => ({ id: r.id, product_id: r.product_id, product: r.product, maat: r.maat, soort: r.soort, per_doos: r.per_doos, besteld: r.besteld, bevestigd: r.bevestigd, verzonden: r.verzonden, geteld: r.geteld, uitval: r.uitval,
+      regels: p.regels.map(r => ({ id: r.id, product_id: r.product_id, product: r.product, maat: r.maat, soort: r.soort, per_doos: r.per_doos, besteld: r.besteld, bevestigd: r.bevestigd, verzonden: r.verzonden, geteld: r.geteld, uitval: r.uitval, door: r.door,
         dozen: r.dozen, basis: r.basis, avail: r.avail, gegeven: r.gegeven, rest: r.rest, verdeling: r.verdeling.filter(v => v.dozen > 0 || v.door !== 'desk') })) })),
     tekort, nietIn, over, klanten: [...perKlant.values()].sort((a, b) => a.klant.localeCompare(b.klant, 'nl')),
     vast: (await rows('SELECT product_id FROM verdeling_vast WHERE maandag = $1', [m])).map(x => x.product_id),
     alleKlanten: await rows(`SELECT id, naam, plaats, land FROM klanten ORDER BY naam`),
+    // customers Jan put in the hand-out himself, and the plants he can add to a shipment
+    extra: await rows(`SELECT w.klant_id, k.naam AS klant, k.plaats FROM week_klanten w JOIN klanten k ON k.id = w.klant_id WHERE w.maandag = $1 ORDER BY k.naam`, [m]),
+    producten: d.producten.map(x => ({ id: x.id, naam: x.naam, maat: x.maat, soort: x.soort, per_doos: x.per_doos, inkoop_usd: x.inkoop_usd == null ? null : Number(x.inkoop_usd) })),
     taken: weekTasks(d).filter(t => t.stap === 'maandag'),
   });
 }));
@@ -348,6 +351,27 @@ week.post('/verdeling/verplaats', wrap(async (req, res) => {
   if (!r) return bad(res, 'Welke regel?');
   const out = await moveBoxes({ regel_id: r, van, naar, dozen: b.dozen == null || b.dozen === '' ? null : int(b.dozen), heropen: !!b.heropen }, who(req));
   res.json({ ok: true, ...out });
+}));
+// a customer in the hand-out before he gets anything, and out of it again
+week.post('/weken/:maandag/klanten', wrap(async (req, res) => {
+  if (!isMonday(req.params.maandag)) return bad(res, 'Geen maandag');
+  const k = int(req.body?.klant_id);
+  if (!k) return bad(res, 'Welke klant?');
+  res.json({ ok: true, ...await addWeekCustomer(req.params.maandag, k, who(req)) });
+}));
+week.delete('/weken/:maandag/klanten/:klant', wrap(async (req, res) => {
+  if (!isMonday(req.params.maandag)) return bad(res, 'Geen maandag');
+  await removeWeekCustomer(req.params.maandag, int(req.params.klant), who(req));
+  res.json({ ok: true });
+}));
+// a plant Jan adds to a shipment himself, free in the loods or straight to a customer; and away again (undo)
+week.post('/partijen/:id/regels', wrap(async (req, res) => {
+  const b = req.body || {};
+  if (!int(b.product_id)) return bad(res, 'Kies een plant.');
+  res.json({ ok: true, ...await addLine({ partij_id: int(req.params.id), product_id: int(b.product_id), dozen: b.dozen, per_doos: b.per_doos, prijs_usd: b.prijs_usd, klant_id: int(b.klant_id) || null, heropen: !!b.heropen }, who(req)) });
+}));
+week.delete('/partij-regels/:id', wrap(async (req, res) => {
+  res.json({ ok: true, ...await removeLine(int(req.params.id), who(req)) });
 }));
 // a customer's order (or part of it) in one go, to another customer or the loods; also back again (undo)
 week.post('/verdeling/verplaats-veel', wrap(async (req, res) => {
@@ -470,6 +494,20 @@ week.get('/weken/:maandag/pakbonnen.pdf', wrap(async (req, res) => {
   res.set('Content-Type', 'application/pdf');
   res.set('Content-Disposition', `inline; filename="Pakbonnen week ${isoWeek(req.params.maandag).week}.pdf"`);
   res.send(Buffer.from(await all.save()));
+}));
+// the plant passports of the week as stickers: one per box, for every approved slip, to stick on the boxes. A pdf for
+// any printer now; a sticker printer linked later gets the same labels.
+week.get('/weken/:maandag/paspoorten.pdf', wrap(async (req, res) => {
+  if (!isMonday(req.params.maandag)) return res.status(400).send('Geen maandag');
+  const ids = (await rows(`SELECT p.id FROM pakbonnen p JOIN klanten k ON k.id = p.klant_id WHERE p.maandag = $1 AND p.status = 'akkoord' ORDER BY k.naam`, [req.params.maandag])).map(r => r.id);
+  if (!ids.length) return res.status(404).send('Er zijn deze week nog geen pakbonnen akkoord.');
+  const docs = [];
+  for (const id of ids) { const x = await slipDoc(id); if (x) docs.push(x); }
+  const w = isoWeek(req.params.maandag).week;
+  res.removeHeader('Content-Security-Policy');
+  res.set('Content-Type', 'application/pdf');
+  res.set('Content-Disposition', `inline; filename="Plantenpaspoorten week ${w}.pdf"`);
+  res.send(await stickersPdf(docs, { week: w }));
 }));
 async function conceptOf(pakbonId) {
   return one(`SELECT * FROM concepten WHERE pakbon_id = $1 AND status <> 'vervallen'`, [pakbonId]);
