@@ -241,9 +241,22 @@ week.get('/maandag', wrap(async (req, res) => {
   // who misses this plant comes first, and gets what he misses; then who asked for it most, then who buys it most.
   // Never a customer who is out this week, or whose slip is already approved.
   const slipsDone = d.slips.filter(s => s.pakbon && s.pakbon.status === 'akkoord').map(s => s.klant_id);
-  // an approved slip opens again when Jan changes that customer, unless it is in Exact or the invoice was sent
-  const vastPakbon = Object.fromEntries(d.slips.filter(s => s.pakbon && s.pakbon.status === 'akkoord').map(s => [s.klant_id, {
-    id: s.pakbon.id, nummer: s.pakbon.nummer, hard: s.pakbon.exact === 'in_exact' ? 'exact' : s.concept?.status === 'verstuurd' ? 'verstuurd' : null }]));
+  // an approved slip opens again when Jan changes that customer; it stays fixed when the invoice was sent, or is in the
+  // real Exact (from the demo-Exact the desk takes it out again)
+  const exactBron = d.slips.some(s => s.pakbon?.exact === 'in_exact') ? (await exactCan()).bron : null;
+  const vastPakbon = Object.fromEntries(d.slips.filter(s => s.pakbon && s.pakbon.status === 'akkoord').map(s => {
+    const inEx = s.pakbon.exact === 'in_exact';
+    return [s.klant_id, { id: s.pakbon.id, nummer: s.pakbon.nummer, demoExact: inEx && exactBron === 'demo',
+      hard: s.concept?.status === 'verstuurd' ? 'verstuurd' : inEx && exactBron !== 'demo' ? 'exact' : null }];
+  }));
+  // per shipment: the approved slips with boxes from it (going back to "onderweg" opens them again)
+  const partOf = new Map(d.regels.map(r => [r.id, r.partij_id])), usedBy = new Map();
+  for (const s of d.slips.filter(x => x.pakbon && x.pakbon.status === 'akkoord')) {
+    for (const pid of new Set(s.regels.map(l => partOf.get(l.regel_id)).filter(Boolean))) {
+      if (!usedBy.has(pid)) usedBy.set(pid, []);
+      usedBy.get(pid).push({ klant_id: s.klant_id, klant: s.klant, nummer: s.pakbon.nummer, hard: vastPakbon[s.klant_id]?.hard || null, demoExact: !!vastPakbon[s.klant_id]?.demoExact });
+    }
+  }
   const hardDone = slipsDone.filter(k => vastPakbon[k]?.hard);
   const outIds = [...groupBy(d.orders, o => o.klant_id)].filter(([k]) => {
     const vs = d.regels.flatMap(r => r.verdeling.filter(v => v.klant_id === k));
@@ -272,7 +285,7 @@ week.get('/maandag', wrap(async (req, res) => {
     gevraagd: Object.fromEntries([...groupBy(d.orders, o => o.klant_id)].map(([k, os]) => [k, sum(os, o => o.dozen)])),
     vraag: Object.fromEntries(asked),     // "klant:product" → dozen he asked for this week
     eruit: outIds.map(({ k, os }) => ({ klant_id: k, klant: d.K.get(k)?.naam || '?', plaats: d.K.get(k)?.plaats || '', gevraagd: sum(os, o => o.dozen) })),
-    partijen: d.partijen.map(p => ({ id: p.id, nummer: p.nummer, regio: p.regio, leverancier: p.leverancier, plaats: p.lev_plaats, binnen_op: p.binnen_op, stage: p.stage, docsIn: passed(p.verzonden_op),
+    partijen: d.partijen.map(p => ({ id: p.id, nummer: p.nummer, regio: p.regio, leverancier: p.leverancier, plaats: p.lev_plaats, binnen_op: p.binnen_op, stage: p.stage, docsIn: passed(p.verzonden_op), akkoord: usedBy.get(p.id) || [],
       regels: p.regels.map(r => ({ id: r.id, product_id: r.product_id, product: r.product, maat: r.maat, soort: r.soort, per_doos: r.per_doos, besteld: r.besteld, bevestigd: r.bevestigd, verzonden: r.verzonden, geteld: r.geteld, uitval: r.uitval,
         dozen: r.dozen, basis: r.basis, avail: r.avail, gegeven: r.gegeven, rest: r.rest, verdeling: r.verdeling.filter(v => v.dozen > 0 || v.door !== 'desk') })) })),
     tekort, nietIn, over, klanten: [...perKlant.values()].sort((a, b) => a.klant.localeCompare(b.klant, 'nl')),
@@ -297,7 +310,7 @@ week.post('/weken/:maandag/tellen', wrap(async (req, res) => {
 }));
 week.post('/weken/:maandag/telling-terug', wrap(async (req, res) => { await uncount(req.params.maandag, who(req)); res.json({ ok: true }); }));
 week.post('/partijen/:id/binnen', wrap(async (req, res) => {
-  await markArrived(int(req.params.id), { binnen: req.body?.binnen !== false, regels: Array.isArray(req.body?.regels) ? req.body.regels : [] }, who(req));
+  await markArrived(int(req.params.id), { binnen: req.body?.binnen !== false, regels: Array.isArray(req.body?.regels) ? req.body.regels : [], heropen: !!req.body?.heropen }, who(req));
   res.json({ ok: true });
 }));
 week.post('/weken/:maandag/nagekeken', wrap(async (req, res) => {

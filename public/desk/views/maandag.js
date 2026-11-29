@@ -423,12 +423,13 @@ const reopenNote = d => (Object.values(d.vastPakbon || {}).some(x => !x.hard)
   ? '<p class="small faint" style="margin-top:8px">Kies je een klant waarvan de pakbon al akkoord is, dan gaat die pakbon weer open. Maak hem daarna opnieuw bij stap 4; het factuurnummer blijft.</p>' : '');
 const optName = (d, x) => `${h(x.naam)}${x.plaats ? ` · ${h(x.plaats)}` : ''}${d.vastPakbon?.[x.id] ? ' · pakbon akkoord' : ''}`;
 // asks once before a change reopens approved slips: true to go on (with "heropen"), false when Jan says no
+const demoNote = (n, demo) => (demo ? `<p class="small muted">${n === 1 ? 'De factuur staat' : 'Ze staan'} ook in het demo-Exact; de desk haalt ${n === 1 ? 'hem' : 'ze'} daar weer uit. Zet ${n === 1 ? 'hem' : 'ze'} na stap 4 opnieuw in Exact (stap 5).</p>` : '');
 function confirmReopen(ks) {
   const vp = last.vastPakbon || {}, list = ks.map(k => `${nameOf(k)} (${vp[k].nummer})`).join(' en ');
   return new Promise(resolve => {
     dialog({
       title: ks.length === 1 ? 'Deze pakbon is al gemaakt' : 'Deze pakbonnen zijn al gemaakt', ok: 'Heropenen en wijzigen',
-      body: `<p>De pakbon en factuur van ${h(list)} ${ks.length === 1 ? 'is' : 'zijn'} al akkoord. Wijzig je dit, dan ${ks.length === 1 ? 'gaat hij' : 'gaan ze'} weer open en maak je ${ks.length === 1 ? 'hem' : 'ze'} daarna opnieuw bij stap 4. Het factuurnummer blijft hetzelfde.</p>`,
+      body: `<p>De pakbon en factuur van ${h(list)} ${ks.length === 1 ? 'is' : 'zijn'} al akkoord. Wijzig je dit, dan ${ks.length === 1 ? 'gaat hij' : 'gaan ze'} weer open en maak je ${ks.length === 1 ? 'hem' : 'ze'} daarna opnieuw bij stap 4. Het factuurnummer blijft hetzelfde.</p>${demoNote(ks.length, ks.some(k => vp[k].demoExact))}`,
       onOk: async () => resolve(true),
     });
     document.getElementById('dlg').addEventListener('close', () => resolve(false), { once: true });
@@ -673,8 +674,16 @@ export const actions = {
   binnen: async (el, ctx) => {
     const id = Number(el.dataset.p), p = last.partijen.find(x => x.id === id), inn = !!p.binnen_op;
     if (inn) {
-      return dialog({ title: `${short(p.leverancier)} niet binnen?`, ok: 'Terugzetten', body: '<p>De telling van deze zending gaat terug naar wat de papieren zeggen, en op het Overzicht staat hij weer onderweg.</p>',
-        onOk: async () => { await api(`/week/partijen/${id}/binnen`, { method: 'POST', body: { binnen: false } }); p.regels.forEach(r => draft.delete(r.id)); shipOpen.delete(id); toast('Teruggezet.'); ctx.refresh(); } });
+      // approved slips with boxes from this shipment open again first (not when they are in the real Exact or sent)
+      const used = p.akkoord || [], hard = used.filter(x => x.hard), soft = used.filter(x => !x.hard);
+      const names = xs => xs.map(x => `${x.klant} (${x.nummer})`).join(', ');
+      if (hard.length) {
+        return dialog({ title: `${short(p.leverancier)} kan niet terug`, ok: 'Sluiten', cancel: 'Annuleren', onOk: async () => {},
+          body: `<p>Dozen uit deze zending staan op een factuur die al ${hard[0].hard === 'exact' ? 'in Exact staat' : 'verstuurd is'}: ${h(names(hard))}. Die kan de desk niet meer veranderen; pas een telling aan met "Aanpassen", of maak een creditnota.</p>` });
+      }
+      return dialog({ title: `${short(p.leverancier)} niet binnen?`, ok: soft.length ? 'Heropenen en terugzetten' : 'Terugzetten',
+        body: `<p>De telling van deze zending gaat terug naar wat de papieren zeggen, en op het Overzicht staat hij weer onderweg.</p>${soft.length ? `<p>Dozen uit deze zending staan op pakbonnen die al akkoord zijn: ${h(names(soft))}. Die gaan weer open; maak ze daarna opnieuw bij stap 4 (zelfde factuurnummer).</p>${demoNote(soft.length, soft.some(x => x.demoExact))}` : ''}<p class="small muted">Wil je alleen een getal aanpassen? Gebruik dan "Aanpassen" bij de zending.</p>`,
+        onOk: async () => { await api(`/week/partijen/${id}/binnen`, { method: 'POST', body: { binnen: false, heropen: soft.length > 0 } }); p.regels.forEach(r => draft.delete(r.id)); shipOpen.delete(id); toast(soft.length ? 'Teruggezet; de pakbonnen zijn weer open.' : 'Teruggezet.'); ctx.refresh(); } });
     }
     const regels = draftsOf(p);
     el.disabled = true;

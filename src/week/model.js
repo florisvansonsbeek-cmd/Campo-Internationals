@@ -245,11 +245,19 @@ const putShare = (c, regel_id, klant_id, dozen) => (dozen > 0
 
 // Jan changes the hand-out of a customer whose slip is already approved, and said yes to reopening it: the slip opens
 // again (same number; not when it is in Exact or the invoice was sent: reopenSlip refuses those), then the change goes in.
+// In the demo, an invoice that is "in Exact" only sits in the imitated Exact: it comes out of there again first. With
+// the real Exact it stays: reopenSlip refuses, and a credit note in Exact is the way.
 async function reopenFor(maandag, klanten, wie) {
   const ks = [...new Set(klanten.filter(Boolean).map(Number))];
   if (!ks.length) return [];
-  const done = await rows(`SELECT id FROM pakbonnen WHERE maandag = $1 AND klant_id = ANY($2) AND status = 'akkoord'`, [maandag, ks]);
+  const done = await rows(`SELECT id, nummer, exact FROM pakbonnen WHERE maandag = $1 AND klant_id = ANY($2) AND status = 'akkoord'`, [maandag, ks]);
+  const demo = done.some(s => s.exact === 'in_exact') && (await (await import('../exact.js')).exactCan()).bron === 'demo';
   for (const s of done) {
+    if (s.exact === 'in_exact' && demo) {
+      await q(`DELETE FROM exact_boekingen WHERE bron = 'demo' AND soort = 'verkoop' AND referentie = $1`, [s.nummer]);
+      await q(`UPDATE pakbonnen SET exact = 'open', exact_op = NULL, exact_door = NULL, exact_nummer = NULL, exact_id = NULL WHERE id = $1`, [s.id]);
+      await log(wie, `Factuur ${s.nummer} uit het demo-Exact gehaald`, 'pakbon', s.id, null);
+    }
     await reopenSlip(s.id, wie);
     await q('UPDATE pakbonnen SET pdf_id = NULL WHERE id = $1', [s.id]);
   }
@@ -410,9 +418,15 @@ export async function countBoxes(maandag, regels = [], wie) {
 
 // Monday in the hall, one shipment at a time: Jan ticks it off as in. It counts as the papers said, unless he typed
 // another number. On Inkoop it turns green. When every shipment of the week is in, the week counts as counted.
-export async function markArrived(id, { binnen = true, regels = [] } = {}, wie) {
+export async function markArrived(id, { binnen = true, regels = [], heropen = false } = {}, wie) {
   const p = await one('SELECT id, maandag, nummer FROM partijen WHERE id = $1', [id]);
   if (!p) throw fail('Deze zending bestaat niet meer.', 404);
+  // a shipment back to "onderweg" while approved slips have its boxes: with Jan's yes those slips open again first
+  if (!binnen && heropen) {
+    const used = await rows(`SELECT DISTINCT s.klant_id FROM pakbon_regels r JOIN pakbonnen s ON s.id = r.pakbon_id JOIN partij_regels x ON x.id = r.regel_id
+      WHERE x.partij_id = $1 AND s.status = 'akkoord'`, [id]);
+    await reopenFor(p.maandag, used.map(u => u.klant_id), wie);
+  }
   const d = await weekData(p.maandag);
   const mine = d.regels.filter(r => r.partij_id === id);
   if (!mine.length) throw fail('Deze zending heeft geen regels.');
