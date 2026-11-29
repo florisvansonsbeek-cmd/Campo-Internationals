@@ -277,6 +277,67 @@ export async function moveBoxes({ regel_id, van = null, naar = null, dozen = nul
   return { verplaatst: n, maandag: r.maandag };
 }
 
+// A customer's order, or part of it, in one go: every chosen line of his to another customer or to the loods (from the
+// loods too, for undo). When he does not want them any more ("afbestellen"), they also come off his order, so he does
+// not show as short. "herstel" puts orders back as they were (undo). One transaction; every line as moveBoxes would.
+export async function moveMany({ van = null, naar = null, regels = [], afbestellen = false, herstel = [] }, wie) {
+  if (van && naar && van === naar) return { verplaatst: 0, regels: [], bestelling: [] };
+  if (!van && !naar) throw fail('Waar moeten de dozen heen?');
+  const want = regels.map(x => ({ id: Number(x.regel_id), dozen: x.dozen == null || x.dozen === '' ? null : Math.max(0, Math.round(Number(x.dozen))) })).filter(x => Number.isInteger(x.id) && x.id > 0);
+  if (!want.length) throw fail('Kies wat er weg moet.');
+  const wk = await rows(`SELECT DISTINCT p.maandag FROM partij_regels r JOIN partijen p ON p.id = r.partij_id WHERE r.id = ANY($1)`, [want.map(x => x.id)]);
+  if (wk.length !== 1) throw fail('Deze regels horen niet bij één week.');
+  const maandag = wk[0].maandag;
+  const ks = [van, naar].filter(Boolean);
+  const slip = await one(`SELECT s.nummer, k.naam FROM pakbonnen s JOIN klanten k ON k.id = s.klant_id WHERE s.maandag = $1 AND s.klant_id = ANY($2) AND s.status = 'akkoord' LIMIT 1`, [maandag, ks]);
+  if (slip) throw fail(`De pakbon ${slip.nummer} van ${slip.naam} is al akkoord. Heropen hem eerst.`);
+  const d = await weekData(maandag);
+  const moves = [];
+  for (const x of want) {
+    const line = d.regels.find(l => l.id === x.id);
+    if (!line) continue;
+    const have = k => line.verdeling.find(v => v.klant_id === k)?.dozen || 0;
+    const max = van ? have(van) : Math.max(0, line.rest);
+    const n = Math.min(max, x.dozen ?? max);
+    if (n > 0) moves.push({ line, n, have });
+  }
+  if (!moves.length) throw fail(van ? 'Er zijn hier geen dozen om te verplaatsen.' : 'Er zijn geen vrije dozen meer van deze regels.');
+  // what comes off his order, per plant
+  const off = new Map();
+  if (afbestellen && van) for (const m of moves) off.set(m.line.product_id, (off.get(m.line.product_id) || 0) + m.n);
+  const bestelling = [];
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    for (const pid of new Set(moves.map(m => m.line.product_id))) await takeOver(c, maandag, pid, wie);
+    for (const m of moves) {
+      if (van) await putShare(c, m.line.id, van, m.have(van) - m.n);
+      if (naar) await putShare(c, m.line.id, naar, m.have(naar) + m.n);
+    }
+    for (const [pid, n] of off) {
+      const o = d.orders.find(x => x.klant_id === van && x.product_id === pid);
+      if (!o) continue;
+      bestelling.push({ klant_id: van, product_id: pid, dozen: o.dozen });
+      if (o.dozen - n > 0) await c.query('UPDATE weekorders SET dozen = $4 WHERE maandag = $1 AND klant_id = $2 AND product_id = $3', [maandag, van, pid, o.dozen - n]);
+      else await c.query('DELETE FROM weekorders WHERE maandag = $1 AND klant_id = $2 AND product_id = $3', [maandag, van, pid]);
+    }
+    for (const x of herstel) {
+      const k = Number(x.klant_id), pid = Number(x.product_id), n = Math.max(0, Math.round(Number(x.dozen) || 0));
+      if (!k || !pid) continue;
+      if (n > 0) await c.query(`INSERT INTO weekorders (maandag, klant_id, product_id, dozen, via, door) VALUES ($1,$2,$3,$4,'telefoon',$5)
+        ON CONFLICT (maandag, klant_id, product_id) DO UPDATE SET dozen = EXCLUDED.dozen`, [maandag, k, pid, n, wie]);
+      else await c.query('DELETE FROM weekorders WHERE maandag = $1 AND klant_id = $2 AND product_id = $3', [maandag, k, pid]);
+    }
+    await c.query('COMMIT');
+  } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
+  const total = moves.reduce((t, m) => t + m.n, 0);
+  await log(wie, off.size ? 'Bestelling afgezegd en verplaatst' : 'Bestelling verplaatst', 'klant', van || naar, {
+    maandag, van: van ? d.K.get(van)?.naam : 'loods', naar: naar ? d.K.get(naar)?.naam : 'loods', dozen: total, regels: moves.length, afbesteld: off.size ? Object.fromEntries(off) : undefined,
+  });
+  await syncProposal(maandag);
+  return { verplaatst: total, regels: moves.map(m => ({ regel_id: m.line.id, dozen: m.n })), bestelling, maandag };
+}
+
 // Jan sets the number of boxes one customer gets from one shipment line (− and + on the line, or typed)
 export async function setShare({ regel_id, klant_id, dozen }, wie) {
   const n = Math.round(Number(dozen));

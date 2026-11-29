@@ -204,11 +204,14 @@ function board(d) {
     const gist = [...k.items.map(i => `<span class="nw"><b>${fNum(i.v.dozen)}</b> ${h(`${i.r.product} ${i.r.maat}`)}</span>`), ...k.mist.map(t => `<span class="nw t-wait">mist <b>${fNum(t.gevraagd - t.krijgt)}</b> ${h(t.product)}</span>`)].join(' · ');
     const fold = !editAll && !rowOpen.has(k.klant_id);
     const sub = [plaats.get(k.klant_id) ? h(plaats.get(k.klant_id)) : '', lock ? '<span class="t-ok">pakbon akkoord</span>' : jan ? '<span class="vr-j">aangepast</span>' : ''].filter(Boolean).join(' · ');
-    const acts = lock ? '' : `${jan ? `<button type="button" data-act="reset" data-k="${k.klant_id}">Terug naar het voorstel</button>` : ''}${k.items.length ? `<button type="button" class="danger" data-act="eruit" data-k="${k.klant_id}" data-n="${h(k.klant)}">Eruit deze week</button>` : ''}`;
+    const acts = lock ? '' : `${k.items.length ? `<button type="button" data-act="order" data-k="${k.klant_id}">Bestelling verplaatsen…</button>` : ''}${jan ? `<button type="button" data-act="reset" data-k="${k.klant_id}">Terug naar het voorstel</button>` : ''}${k.items.length ? `<button type="button" class="danger" data-act="eruit" data-k="${k.klant_id}" data-n="${h(k.klant)}">Eruit deze week</button>` : ''}`;
+    // his name opens his order: all of it (or some lines) to another customer or the loods in one go
+    const nm = lock ? `<a class="vr-nm" href="#/pakbon/${k.klant_id}?maandag=${d.maandag}" title="De pakbon is akkoord. Heropen hem om te wijzigen.">${h(k.klant)}</a>`
+      : k.items.length ? `<button type="button" class="vr-nm" data-act="order" data-k="${k.klant_id}" title="${h(`Bestelling van ${k.klant}: verplaatsen naar een andere klant of de loods`)}">${h(k.klant)}</button>` : `<b>${h(k.klant)}</b>`;
     const menu = lock ? `<a class="vr-lk" href="#/pakbon/${k.klant_id}?maandag=${d.maandag}" title="De pakbon is akkoord. Heropen hem om te wijzigen." aria-label="${h(`Pakbon van ${k.klant}: heropen om te wijzigen`)}">${icon('file')}</a>`
       : acts ? `<details class="vr-m"><summary title="Meer" aria-label="${h(`Meer voor ${k.klant}`)}">${icon('more')}</summary><div class="vr-mm">${acts}</div></details>` : '';
     return `<article class="vr${lock ? ' is-locked' : ''}${k.items.length ? '' : ' is-empty'}${fold ? ' is-fold' : ''}" data-drop="klant" data-k="${k.klant_id}" data-name="${h(k.klant)}">
-      <div class="vr-k"><b>${h(k.klant)}</b>${sub ? `<small>${sub}</small>` : ''}</div>
+      <div class="vr-k">${nm}${sub ? `<small>${sub}</small>` : ''}${editAll && k.items.length && !lock ? `<button type="button" class="btn btn-sm btn-line vr-ob" data-act="order" data-k="${k.klant_id}">${icon('move')}Bestelling verplaatsen…</button>` : ''}</div>
       <div class="vr-n"><span><b>${fNum(n)}</b> dz</span>${asked !== n ? `<small class="${n < asked ? 't-wait' : ''}">${asked ? `vroeg ${fNum(asked)}` : 'niet besteld'}</small>` : ''}</div>
       <button type="button" class="vr-t" data-act="row" aria-expanded="${!fold}" aria-label="${h(`${fold ? 'Regels tonen' : 'Regels verbergen'}: ${k.klant}`)}">${icon('back')}</button>
       <div class="vr-l">${blocks}</div><button type="button" class="vr-sum" data-act="row" tabindex="-1">${gist}</button>${menu}
@@ -229,7 +232,7 @@ function board(d) {
       ${free ? `<ul class="ld-l">${over.map(freeLine).join('')}</ul>` : '<p class="small muted ld-e">Niets vrij: elke doos heeft een klant.</p>'}
     </details>`;
   return `<div class="nz ${head[0]}">${icon(head[1])}<div><p><b>${h(head[2])}</b></p>${allIn ? '' : '<p class="nz-sub">Nog niet alles is binnen: dit is volgens de papieren, tot alle zendingen zijn afgevinkt.</p>'}</div></div>
-    <div class="vd-bar"><p class="small muted"><span class="vd-g">${icon('grip')}</span><span class="vd-h1">${editAll ? 'Bij elke regel: − en + voor het aantal, en "Naar…" voor een andere klant of de loods. Slepen kan ook.' : 'Klopt er iets niet? Sleep een regel naar de goede klant of naar de loods, of klik erop om het aantal of de klant te wijzigen. Met Aanpassen staat dat bij alle regels open.'}</span><span class="vd-h2">${editAll ? 'Bij elke regel: − en + voor het aantal, en "Naar…" voor een andere klant of de loods.' : `Tik op een klant voor zijn regels, en op een regel om het aantal of de klant te wijzigen. Slepen kan aan ${icon('grip')}.`}</span></p>
+    <div class="vd-bar"><p class="small muted"><span class="vd-g">${icon('grip')}</span><span class="vd-h1">${editAll ? 'Bij elke regel: − en + voor het aantal, en "Naar…" voor een andere klant of de loods. Per klant: "Bestelling verplaatsen…" voor alles in één keer.' : 'Klopt er iets niet? Sleep een regel naar de goede klant of naar de loods, of klik erop voor het aantal of een andere klant. Wil een klant zijn bestelling niet meer: klik op zijn naam.'}</span><span class="vd-h2">${editAll ? 'Bij elke regel: − en + en "Naar…". Per klant: "Bestelling verplaatsen…".' : `Tik op een klant voor zijn regels, op een regel voor het aantal of een andere klant, op zijn naam voor zijn hele bestelling. Slepen kan aan ${icon('grip')}.`}</span></p>
       <span class="vd-a"><button type="button" class="btn btn-sm ${editAll ? 'btn-leaf' : 'btn-line'}" data-act="edit-all" aria-pressed="${editAll}">${icon(editAll ? 'check' : 'edit')}${editAll ? 'Klaar met aanpassen' : 'Aanpassen'}</button><button type="button" class="btn btn-sm btn-line" data-act="print">${icon('file')}Lijst printen voor de hal</button>${anyJan ? '<button type="button" class="btn btn-sm btn-ghost" data-act="reset-all">Alles terug naar het voorstel</button>' : ''}</span></div>
     ${multi ? `<p class="vd-leg">${nrs.map(nr => { const r = ls.find(x => x.nummer === nr); return `<span><i class="cl-g">${h(r.regio)}</i>${h(bName(nr))} · ${fNum(sum(ls.filter(x => x.nummer === nr), x => x.avail))} dozen</span>`; }).join('')}</p>` : ''}
     <div class="vt${editAll ? ' is-edit' : ''}">${rows.map(row).join('')}
@@ -435,6 +438,43 @@ function moveDialog({ r, van, n, what }) {
       await moved(out, { r, van, naar, what });
     },
   });
+}
+
+// A customer's order in one go: all his lines (or the ones Jan leaves ticked) to another customer or the loods. When he
+// does not want them any more they also come off his order, so he does not show as short. Undo puts all of it back.
+function orderDialog(k) {
+  const d = last, locked = new Set(d.akkoord), name = nameOf(k);
+  const mine = lines(d).flatMap(r => r.verdeling.filter(v => v.klant_id === k && v.dozen > 0).map(v => ({ r, n: v.dozen })));
+  if (!mine.length) { toast(`${name} krijgt deze week niets van wat er binnen is.`); return; }
+  const total = sum(mine, x => x.n), multi = new Set(lines(d).map(r => r.nummer)).size > 1;
+  const thisWeek = new Set([...d.klanten.map(x => x.klant_id), ...Object.keys(d.gevraagd || {}).map(Number)]);
+  const opt = x => `<option value="${x.id}">${h(x.naam)}${x.plaats ? ` · ${h(x.plaats)}` : ''}</option>`;
+  const all = (d.alleKlanten || []).filter(x => x.id !== k && !locked.has(x.id));
+  const week = all.filter(x => thisWeek.has(x.id)), rest = all.filter(x => !thisWeek.has(x.id));
+  dialog({
+    title: `Bestelling van ${name}`, ok: 'Verplaatsen',
+    body: `<p class="small muted" style="margin-bottom:10px">Hij krijgt ${fNum(total)} ${total === 1 ? 'doos' : 'dozen'}. Wil hij ze niet meer, of moeten ze naar een ander? Kies waarheen, en vink uit wat hij wel houdt.</p>
+      <label class="f">Naar<select name="naar"><option value="loods">De loods (vrij houden)</option>${week.length ? `<optgroup label="Klanten van deze week">${week.map(opt).join('')}</optgroup>` : ''}${rest.length ? `<optgroup label="Andere klanten">${rest.map(opt).join('')}</optgroup>` : ''}</select></label>
+      <fieldset class="od"><legend>Wat gaat er weg</legend>${mine.map(({ r, n }) => `<label class="od-i"><input type="checkbox" name="r" value="${r.id}" checked><span><b>${fNum(n)}</b> ${h(r.product)} ${h(r.maat)}${multi ? ` <small>${h(r.regio)} · ${h(r.nummer)}</small>` : ''}</span></label>`).join('')}</fieldset>
+      <label class="od-i od-af"><input type="checkbox" name="af" value="1" checked><span>Hij wil ze niet meer: ook van zijn bestelling af <small>Anders staat hij als tekort.</small></span></label>`,
+    onOk: async (v, dlg) => {
+      const ids = [...dlg.querySelectorAll('input[name="r"]:checked')].map(x => Number(x.value));
+      if (!ids.length) throw new Error('Vink aan wat er weg moet.');
+      const naar = v.naar === 'loods' ? null : Number(v.naar), af = !!dlg.querySelector('input[name="af"]:checked');
+      const out = await api('/week/verdeling/verplaats-veel', { method: 'POST', body: { van: k, naar, regels: ids.map(id => ({ regel_id: id })), afbestellen: af } });
+      await movedMany(out, { van: k, naar, af });
+    },
+  });
+}
+async function movedMany(out, { van, naar, af }) {
+  const n = out.verplaatst;
+  toast(`${fNum(n)} ${n === 1 ? 'doos' : 'dozen'} van ${nameOf(van)} naar ${naar ? nameOf(naar) : 'de loods'}${af && out.bestelling.length ? ', en van zijn bestelling af' : ''}.`, {
+    label: 'Ongedaan maken',
+    run: () => api('/week/verdeling/verplaats-veel', { method: 'POST', body: { van: naar, naar: van, regels: out.regels, herstel: out.bestelling } })
+      .then(() => { toast('Teruggezet.'); opened.add('verdelen'); ctxRef.refresh(); }).catch(x => toast(x.message)),
+  });
+  opened.add('verdelen');
+  await ctxRef.refresh();
 }
 
 // Dragging works with a mouse anywhere on a line, and on a phone or tablet with the grip (so the page still scrolls).
@@ -669,6 +709,7 @@ export const actions = {
     await ctx.refresh();
     document.querySelector(`.cl.is-open [data-act="sh"][data-d="${dir}"]:not(:disabled)`)?.focus({ preventScroll: true });
   },
+  order: el => orderDialog(Number(el.dataset.k)),
   mv: el => { if (!justDragged()) moveDialog({ r: Number(el.dataset.r), van: Number(el.dataset.k) || null, n: Number(el.dataset.n), what: el.dataset.what }); },
   give: async (el, ctx) => {
     const r = Number(el.dataset.r), naar = Number(el.dataset.k), what = lines(last).find(x => x.id === r);

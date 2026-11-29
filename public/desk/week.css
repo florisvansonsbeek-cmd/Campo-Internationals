@@ -1056,7 +1056,20 @@ table.cnt tr.is-ch{background:var(--o-bg)}
 .vt>.vr:first-child{border-radius:6px 6px 0 0}
 .vt>.vr:last-child{border-bottom:0;border-radius:0 0 6px 6px}
 .vr-k{grid-area:k;display:grid;align-content:start;min-width:0;padding-top:4px}
-.vr-k b{font-size:14px;line-height:1.25}
+.vr-k b,.vr-nm{font-size:14px;font-weight:700;line-height:1.25}
+.vr-nm{justify-self:start;padding:0;border:0;background:none;font-family:inherit;color:var(--ink);text-align:left;text-decoration:none;cursor:pointer}
+.vr-nm:hover{color:var(--forest);text-decoration:underline;text-underline-offset:2px}
+.vr-nm:focus-visible{outline:2px solid var(--leaf);outline-offset:2px;border-radius:3px}
+.vr-ob{justify-self:start;margin-top:6px}
+.vr-ob svg{width:14px;height:14px}
+/* the order dialog: where to, and which lines go */
+.od{display:grid;gap:2px;max-height:42vh;overflow:auto;margin:12px 0 10px;padding:6px 12px 8px;border:1px solid var(--line-2);border-radius:6px}
+.od legend{padding:0 4px;font-size:12.5px;color:var(--ink-3)}
+.od-i{display:flex;align-items:flex-start;gap:10px;padding:5px 0;font-size:14px;cursor:pointer}
+.od-i input{flex:none;width:18px;height:18px;margin:1px 0 0;accent-color:var(--leaf)}
+.od-i small{color:var(--ink-3);font-size:12px}
+.od-af{padding:4px 2px}
+.od-af small{display:block}
 .vr-k small{font-size:12px;color:var(--ink-3)}
 .vr-j{color:var(--brass);font-weight:600}
 .vr-n{grid-area:n;display:grid;justify-items:end;padding-top:4px;font-size:12.5px;color:var(--ink-3);white-space:nowrap}

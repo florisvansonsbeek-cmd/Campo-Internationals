@@ -7,7 +7,7 @@ import { addDays, focusMonday, isMonday, isoWeek, mondayOf, today, passed, r2, s
 import {
   weekData, syncProposal, setAllocation, resetAllocation, setRate, countBoxes, uncount, approveSlips, reopenSlip, markSlipsExact, markPartijExact,
   orderBook, addOrder, copyPrevious, placeOrders, updateLine, setStage, updatePartij, overview, badges, company, DEFAULT_COMPANY, weekTasks, deviations, proposeBatchNumber, markArrived, excludeCustomer, markChecked,
-  moveBoxes, setShare } from './model.js';
+  moveBoxes, moveMany, setShare } from './model.js';
 import { slipDoc, slipPdfById, slipConcept } from './mail.js';
 import { customerList, customerDetail, yearData } from './stats.js';
 import { yearWorkbook, sheetRows } from './excel.js';
@@ -330,6 +330,15 @@ week.post('/verdeling/verplaats', wrap(async (req, res) => {
   const r = int(b.regel_id), van = int(b.van) || null, naar = int(b.naar) || null;
   if (!r) return bad(res, 'Welke regel?');
   const out = await moveBoxes({ regel_id: r, van, naar, dozen: b.dozen == null || b.dozen === '' ? null : int(b.dozen) }, who(req));
+  res.json({ ok: true, ...out });
+}));
+// a customer's order (or part of it) in one go, to another customer or the loods; also back again (undo)
+week.post('/verdeling/verplaats-veel', wrap(async (req, res) => {
+  const b = req.body || {};
+  const van = int(b.van) || null, naar = int(b.naar) || null;
+  const regels = Array.isArray(b.regels) ? b.regels.slice(0, 200) : [];
+  const herstel = Array.isArray(b.herstel) ? b.herstel.slice(0, 200) : [];
+  const out = await moveMany({ van, naar, regels, afbestellen: !!b.afbestellen, herstel }, who(req));
   res.json({ ok: true, ...out });
 }));
 week.put('/verdeling/aantal', wrap(async (req, res) => {
