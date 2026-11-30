@@ -68,7 +68,7 @@ function dealsPart() {
 // ---------------------------------------------------------------- new customers and suppliers
 const KST = [['nieuw', 'Nieuw'], ['benaderd', 'Benaderd'], ['in_gesprek', 'In gesprek'], ['klant', 'Klant geworden'], ['afgewezen', 'Geen interesse']];
 function lead(x) {
-  return `<li class="lead st-${h(x.status)}"><div class="lead-b"><b>${h(x.naam)}${x.bron === 'demo' ? ' <span class="chip">voorbeeld</span>' : ''}</b>
+  return `<li class="lead st-${h(x.status)}"><div class="lead-b"><b>${h(x.naam)}${x.bron === 'demo' ? ' <span class="chip">voorbeeld</span>' : x.bron === 'website' ? ` <span class="chip ok" title="Aangevraagd op ${h(dayTime(x.aangemaakt))}">via de website${x.taal ? ` · ${h(x.taal.toUpperCase())}` : ''}</span>` : ''}</b>
       <small>${h([x.plaats, x.land].filter(Boolean).join(', '))}${x.segment ? ` · ${h(x.segment)}` : ''}${x.contact ? ` · ${h(x.contact)}` : ''}</small>
       ${x.wat ? `<p>${h(x.wat)}</p>` : ''}${x.waarom ? `<p class="small muted">${h(x.waarom)}</p>` : ''}${x.notitie ? `<p class="small note">${icon('edit')}${h(x.notitie)}</p>` : ''}</div>
     <div class="lead-a"><select data-lead="${x.id}" aria-label="Stand van ${h(x.naam)}">${KST.map(([k, l]) => `<option value="${k}"${x.status === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
@@ -86,6 +86,13 @@ function leadsPart() {
     <p class="small faint">Voorbeelden met het label voorbeeld zijn verzonnen voor de demo.</p>`;
 }
 
+// ---------------------------------------------------------------- Bestellen: three steps, in the order of Jan's week
+// 1 the phone (all week): what each customer asked; 2 who usually calls and has not yet; 3 Tuesday: the order per supplier.
+const levKeuze = new Map();   // product -> another supplier Jan picked for this week (before ordering)
+const planEdits = new Map();  // product -> boxes Jan typed in the order, so a refresh keeps them
+let editWeek = null;
+const dozen = n => `${fNum(n)} ${n === 1 ? 'doos' : 'dozen'}`;
+
 function entry(d) {
   const opts = d.producten.map(p => `<option value="${p.id}">${h(p.naam)} ${h(p.maat)}</option>`).join('');
   return `<form class="phone" data-form="order" autocomplete="off">
@@ -98,79 +105,96 @@ function entry(d) {
 }
 
 function customers(d) {
-  if (!d.klanten.length) return '<p class="empty">Nog niemand heeft gebeld voor deze week.</p>';
-  return `<ul class="calls-l">${d.klanten.map(k => `<li>
-      <div class="calls-k"><a href="#/klant/${k.klant_id}"><b>${h(k.klant)}</b></a><small>${h(k.land)} · ${fNum(k.regels.reduce((s, r) => s + r.dozen, 0))} dozen</small></div>
-      <div class="calls-r">${k.regels.map(r => `<span class="ol">
-          <span>${h(r.product)} ${h(r.maat)}</span>
-          <input type="number" min="0" max="9999" value="${r.dozen}" aria-label="Dozen ${h(r.product)} ${h(r.maat)} voor ${h(k.klant)}" data-act="order-set" data-k="${k.klant_id}" data-p="${r.product_id}">
-          <button type="button" class="x" data-act="order-del" data-k="${k.klant_id}" data-p="${r.product_id}" aria-label="Weghalen">×</button>
+  if (!d.klanten.length) return '<p class="bs-empty">Nog niemand heeft gebeld voor deze week. Noteer hierboven wat een klant vraagt.</p>';
+  return `<ul class="bs-calls">${d.klanten.map(k => {
+    const n = k.regels.reduce((s, r) => s + r.dozen, 0);
+    return `<li>
+      <div class="bs-k"><a href="#/klant/${k.klant_id}"><b>${h(k.klant)}</b></a><small>${h(k.land)} · ${dozen(n)}</small>
+        <button type="button" class="lnk small" data-act="order-for" data-naam="${h(k.klant)}">${icon('plus')}regel</button></div>
+      <div class="bs-lines">${k.regels.map(r => `<span class="bs-l">
+          <span class="bs-p">${h(r.product)} <small>${h(r.maat)}</small></span>
+          <input type="number" min="0" max="9999" value="${r.dozen}" inputmode="numeric" aria-label="Dozen ${h(r.product)} ${h(r.maat)} voor ${h(k.klant)}" data-act="order-set" data-k="${k.klant_id}" data-p="${r.product_id}">
+          <button type="button" class="x" data-act="order-del" data-k="${k.klant_id}" data-p="${r.product_id}" aria-label="${h(r.product)} ${h(r.maat)} weghalen bij ${h(k.klant)}">×</button>
         </span>`).join('')}</div>
+    </li>`;
+  }).join('')}</ul>`;
+}
+
+function regulars(d) {
+  if (!d.nogNiet.length) return `<p class="bs-empty ok">${icon('check')}Alle vaste klanten hebben gebeld.</p>`;
+  return `<ul class="bs-reg">${d.nogNiet.slice(0, 12).map(k => `<li>
+      <div><a href="#/klant/${k.id}"><b>${h(k.naam)}</b></a><small>${h(k.plaats)}, ${h(k.land)} · ${k.weken} van 8 weken</small>
+        ${k.vorige.length ? `<small class="faint">Vorige keer: ${k.vorige.map(v => `${v.dozen} × ${h(v.product?.naam || '')} ${h(v.product?.maat || '')}`).join(', ')}</small>` : ''}</div>
+      <div class="bs-reg-a">${k.telefoon ? `<a class="btn btn-sm btn-ghost" href="tel:${h(String(k.telefoon).replace(/\s/g, ''))}" title="Bel ${h(k.naam)}">${icon('phone')}${h(k.telefoon)}</a>` : ''}
+        ${k.vorige.length ? `<button type="button" class="btn btn-sm btn-line" data-act="order-again" data-k="${k.id}">Zelfde als vorige keer</button>` : ''}</div>
     </li>`).join('')}</ul>`;
 }
 
-// per supplier: what to order, ready to copy into a mail
-function suppliers(d) {
-  const lines = d.producten.filter(p => p.gevraagd > 0 || p.besteld.length);
-  if (!lines.length) return '<p class="empty">Er is nog niets te bestellen.</p>';
+// what goes to which supplier: what was placed, else Jan's pick for this week, else the usual supplier
+function bySupplier(d) {
   const bySup = new Map();
-  for (const p of lines) {
+  for (const p of d.producten.filter(x => x.gevraagd > 0 || x.besteld.length)) {
     const placed = p.besteld[0];
-    const lid = placed ? placed.leverancier_id : p.leverancier_id;
+    const lid = placed ? placed.leverancier_id : (levKeuze.get(p.id) ?? p.leverancier_id);
+    const te = placed ? p.besteld.reduce((s, b) => s + (b.besteld || 0), 0) : (planEdits.get(p.id) ?? p.gevraagd);
     if (!bySup.has(lid)) bySup.set(lid, []);
-    bySup.get(lid).push({ ...p, te: placed ? p.besteld.reduce((s, b) => s + (b.besteld || 0), 0) : p.gevraagd });
+    bySup.get(lid).push({ ...p, te, gekozen: lid });
   }
-  return [...bySup.entries()].map(([lid, ps]) => {
+  return bySup;
+}
+const diffTag = (te, ask) => (te === ask ? '' : `<span class="bs-d ${te > ask ? 'up' : 'down'}" title="${te > ask ? 'Meer' : 'Minder'} dan klanten vroegen">${te > ask ? '+' : '−'}${fNum(Math.abs(te - ask))}</span>`);
+
+function supplierCards(d) {
+  const groups = [...bySupplier(d).entries()];
+  if (!groups.length) return '<p class="bs-empty">Er is nog niets te bestellen. Zodra klanten bellen, telt de desk hier op per leverancier.</p>';
+  return `<div class="bs-sups">${groups.map(([lid, ps]) => {
     const l = d.leveranciers.find(x => x.id === lid) || { naam: '?', regio: '' };
     const partij = d.partijen.find(x => x.leverancier_id === lid);
-    return `<section class="sup" data-lev="${lid}">
-      <header><b>${h(l.naam)}</b> ${regio(l.regio)}${partij ? ` ${zn(partij.nummer)} ${stageChip(partij.stage)}` : ` <span class="faint small">wordt ${h(d.volgendNummer[l.regio] || '')}</span>`}</header>
-      <table class="tb sup-t"><thead><tr><th>Product</th><th class="r">Gevraagd</th><th class="r">Bestellen</th></tr></thead><tbody>
-        ${ps.map(p => `<tr><td>${h(p.naam)} ${h(p.maat)}${p.leveranciers.length > 1 && !partij ? ` <select class="mini" data-act="order-lev" data-p="${p.id}" aria-label="Leverancier voor ${h(p.naam)} ${h(p.maat)}">${p.leveranciers.map(x => `<option value="${x}"${x === lid ? ' selected' : ''}>${h(d.leveranciers.find(y => y.id === x)?.naam || x)}</option>`).join('')}</select>` : ''}</td>
-          <td class="r num">${fNum(p.gevraagd)}</td><td class="r"><input class="num-in" type="number" min="0" max="9999" value="${p.te}" data-plan="${p.id}" data-lev="${lid}" aria-label="Te bestellen ${h(p.naam)} ${h(p.maat)}"></td></tr>`).join('')}
-      </tbody></table>
-      <p class="sup-a"><button type="button" class="btn btn-sm btn-line" data-act="order-copy" data-lev="${lid}">${icon('copy')}Kopieer de bestelling</button>${l.email ? `<a class="btn btn-sm btn-ghost" href="mailto:${h(l.email)}?subject=${encodeURIComponent(`Pedido semana ${d.week} - Campo International`)}&body=${encodeURIComponent(orderText(d, l, ps))}">${icon('mail')}Mail</a>` : ''}</p>
+    const ask = ps.reduce((s, p) => s + p.gevraagd, 0), te = ps.reduce((s, p) => s + p.te, 0);
+    return `<section class="bs-sup" data-lev="${lid}">
+      <header><div><b>${h(l.naam)}</b><small>${regio(l.regio)} ${partij ? `${zn(partij.nummer)} ${stageChip(partij.stage)}` : `batch wordt ${h(d.volgendNummer[l.regio] || '…')}`}</small></div></header>
+      <table class="bs-t"><thead><tr><th>Product</th><th class="r">Gevraagd</th><th class="r">Bestellen</th></tr></thead><tbody>
+        ${ps.map(p => `<tr><td><span class="bs-p">${h(p.naam)} <small>${h(p.maat)}</small></span><small class="bs-kl">${fNum(p.klanten)} ${p.klanten === 1 ? 'klant' : 'klanten'}</small>${p.leveranciers.length > 1 && !partij ? `<label class="bs-other">bij <select data-act="order-lev" data-p="${p.id}" aria-label="Leverancier voor ${h(p.naam)} ${h(p.maat)}">${p.leveranciers.map(x => `<option value="${x}"${x === lid ? ' selected' : ''}>${h(d.leveranciers.find(y => y.id === x)?.naam || x)}</option>`).join('')}</select></label>` : ''}</td>
+          <td class="r num">${fNum(p.gevraagd)}</td>
+          <td class="r"><span class="bs-in"><span class="bs-dw">${diffTag(p.te, p.gevraagd)}</span><input class="num-in" type="number" min="0" max="9999" inputmode="numeric" value="${p.te}" data-plan="${p.id}" data-lev="${lid}" data-ask="${p.gevraagd}"${partij ? ' readonly' : ''} aria-label="Te bestellen ${h(p.naam)} ${h(p.maat)} bij ${h(l.naam)}"></span></td></tr>`).join('')}
+      </tbody><tfoot><tr><th>Totaal</th><td class="r num">${fNum(ask)}</td><td class="r num"><b data-sum="${lid}">${fNum(te)}</b> dz</td></tr></tfoot></table>
+      <footer><button type="button" class="btn btn-sm btn-line" data-act="order-copy" data-lev="${lid}">${icon('copy')}Kopieer bestelling (Spaans)</button>${l.email ? `<a class="btn btn-sm btn-ghost" data-mail="${lid}" href="mailto:${h(l.email)}?subject=${encodeURIComponent(`Pedido semana ${d.week} - Campo International`)}&body=${encodeURIComponent(orderText(d, l, ps))}">${icon('mail')}Mail</a>` : ''}</footer>
     </section>`;
-  }).join('');
+  }).join('')}</div>`;
+}
+
+function orderPart(d) {
+  if (editWeek !== d.maandag) { levKeuze.clear(); planEdits.clear(); editWeek = d.maandag; }
+  const placed = d.partijen.filter(p => p.besteld_op);
+  const groups = bySupplier(d), totTe = [...groups.values()].flat().reduce((s, p) => s + p.te, 0);
+  const late = d.vandaag > d.bestellen, today = d.vandaag === d.bestellen;
+  const when = placed.length ? `besteld ${dayTime(placed[0].besteld_op)}` : today ? 'vandaag bestellen' : late ? `was ${dLong(d.bestellen)}` : dLong(d.bestellen);
+  const step = (n, id, title, sub, st) => `<li class="is-${st}"><a href="#${id}"><span class="n">${st === 'done' ? icon('check') : n}</span><span><b>${title}</b><small>${sub}</small></span></a></li>`;
+  const s3 = placed.length ? 'done' : (today || late) ? 'now' : 'todo';
+  return `<div class="part-h"><div><h2>Bestellen voor week ${d.week}</h2><p>Binnen in Nootdorp op ${h(dLong(d.maandag))}. Klanten bellen de hele week; op ${h(dLong(d.bestellen))} bestel je bij de leveranciers.</p></div>
+      <div class="acts">${weekNav('handel', d.maandag, '&deel=bestellen')}</div></div>
+    <ol class="bs-steps">
+      ${step(1, 'bs-tel', 'Telefoon', d.totaal.klanten ? `${fNum(d.totaal.klanten)} klanten · ${dozen(d.totaal.dozen)}` : 'nog niemand gebeld', placed.length ? 'done' : 'now')}
+      ${step(2, 'bs-bel', 'Nog bellen', d.nogNiet.length ? `${fNum(d.nogNiet.length)} vaste ${d.nogNiet.length === 1 ? 'klant' : 'klanten'} nog niet gehoord` : 'iedereen gehoord', d.nogNiet.length ? (placed.length ? 'todo' : 'warn') : 'done')}
+      ${step(3, 'bs-lev', 'Bestellen bij leveranciers', `${fNum(groups.size)} ${groups.size === 1 ? 'leverancier' : 'leveranciers'} · ${when}`, s3)}
+    </ol>
+    <div class="bs-top">
+      <section class="panel" id="bs-tel"><header><h2><span class="bs-no">1</span>Telefoon</h2><span class="sub">${fNum(d.totaal.klanten)} klanten · ${dozen(d.totaal.dozen)}</span></header>
+        <div class="body">${entry(d)}</div>${customers(d)}</section>
+      <section class="panel bs-side" id="bs-bel"><header><h2><span class="bs-no">2</span>Nog bellen</h2><span class="sub">bestelt meestal, nog niet gehoord</span></header>${regulars(d)}</section>
+    </div>
+    <section class="panel bs-lev" id="bs-lev"><header><h2><span class="bs-no">3</span>Bestellen bij leveranciers</h2><span class="sub">${placed.length ? `besteld ${h(dayTime(placed[0].besteld_op))}` : `op ${h(dLong(d.bestellen))}`} · opgeteld uit de telefoon</span></header>
+      <div class="body">${supplierCards(d)}
+        <div class="next bs-go"><div><b>${placed.length ? `Besteld: ${[...new Set(placed.map(p => p.nummer))].map(h).join(' en ')}` : `Klaar om te bestellen: <span data-sum="all">${fNum(totTe)}</span> dozen bij ${fNum(groups.size)} ${groups.size === 1 ? 'leverancier' : 'leveranciers'}`}</b>
+          <p>${placed.length ? `${fNum(placed.length)} ${placed.length === 1 ? 'zending' : 'zendingen'}; volg ze op het <a href="#/inkoop?maandag=${d.maandag}">Overzicht</a>. Bestelling aangepast? Zet de nieuwe aantallen in de zendingen.` : 'Mail of app de bestelling zelf. Daarna maakt "Ik heb besteld" per leverancier een zending met het batchnummer (jaar, week, regio), dat meegaat tot op het plantenpaspoort en in Exact.'}</p></div>
+          <button type="button" class="btn btn-leaf" data-act="order-place">${icon('check')}${placed.length ? 'Aantallen bijwerken' : 'Ik heb besteld'}</button></div>
+      </div></section>`;
 }
 
 function orderText(d, l, ps) {
   const first = (l.contact || '').split(' ')[0];
   const dag = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${d.maandag}T12:00:00`));
   return `Hola${first ? ` ${first}` : ''},\n\nPara la semana ${d.week} (llegada ${dag}) quisiera pedir:\n\n${ps.filter(p => p.te > 0).map(p => `${String(p.te).padStart(4)} cajas  ${spanishLine(p)}`).join('\n')}\n\nPor favor confirmen cantidades y vuelo.\n\nSaludos,\nJan\nCampo International`;
-}
-
-function regulars(d) {
-  if (!d.nogNiet.length) return '';
-  return `<section class="panel"><header><h2>Belt meestal, nog niet gehoord</h2><span class="sub">bestelde 4 van de laatste 8 weken</span></header>
-    <ul class="reg">${d.nogNiet.slice(0, 12).map(k => `<li>
-      <div><a href="#/klant/${k.id}"><b>${h(k.naam)}</b></a><small>${h(k.plaats)}, ${h(k.land)} · ${k.weken} van 8 weken</small>
-        <small class="faint">Vorige keer: ${k.vorige.map(v => `${v.dozen} × ${h(v.product?.naam || '')} ${h(v.product?.maat || '')}`).join(', ') || '–'}</small></div>
-      <div class="reg-a">${k.telefoon ? `<a class="btn btn-sm btn-ghost" href="tel:${h(String(k.telefoon).replace(/\s/g, ''))}">${icon('phone')}<span class="sr">Bel </span>${h(k.telefoon)}</a>` : ''}
-        <button type="button" class="btn btn-sm btn-line" data-act="order-again" data-k="${k.id}">Zelfde als vorige keer</button></div>
-    </li>`).join('')}</ul></section>`;
-}
-
-function orderPart(d) {
-  const placed = d.partijen.filter(p => p.besteld_op);
-  const due = d.vandaag > d.bestellen ? `Bestellen was op ${dLong(d.bestellen)}.` : d.vandaag === d.bestellen ? 'Vandaag bestellen.' : `Bestellen op ${dLong(d.bestellen)}.`;
-  return `<div class="part-h"><div><h2>Bestellen voor week ${d.week}</h2><p>Wat klanten aan de telefoon vroegen, opgeteld per product. ${h(due)} Binnen ${h(dLong(d.maandag))}.</p></div>
-      <div class="acts">${weekNav('handel', d.maandag, '&deel=bestellen')}</div></div>
-    <div class="grid2">
-      <div class="stack">
-        <section class="panel"><header><h2>Telefoon</h2><span class="sub">${fNum(d.totaal.klanten)} klanten · ${fNum(d.totaal.dozen)} dozen</span></header>
-          <div class="body">${entry(d)}</div>${customers(d)}</section>
-        ${regulars(d)}
-      </div>
-      <aside class="stack">
-        <section class="panel"><header><h2>Bestelling per leverancier</h2><span class="sub">${placed.length ? `besteld ${h(dayTime(placed[0].besteld_op))}` : 'nog niet besteld'}</span></header>
-          <div class="body stack">${suppliers(d)}
-            <div class="next" style="margin:0"><b>${placed.length ? `Besteld: ${[...new Set(placed.map(p => p.nummer))].map(h).join(' en ')}` : 'Besteld bij de leveranciers?'}</b>
-              <p>${placed.length ? `${fNum(placed.length)} ${placed.length === 1 ? 'zending' : 'zendingen'}; volg ze op het <a href="#/inkoop?maandag=${d.maandag}">Overzicht</a>. Bestelling aangepast? Zet de nieuwe aantallen in de zendingen.` : 'Dan maakt de desk per leverancier een zending met het batchnummer: jaar, week en regio, zoals 264901. Dat nummer gaat mee tot op het plantenpaspoort en in Exact.'}</p>
-              <button type="button" class="btn btn-leaf" data-act="order-place">${icon('check')}${placed.length ? 'Aantallen bijwerken' : 'Ik heb besteld'}</button></div>
-          </div></section>
-      </aside>
-    </div>`;
 }
 
 // the part of Bestellen en relaties that lives here: bestellen, deals or kansen
@@ -186,11 +210,32 @@ export async function renderPart(part, query) {
 
 const klantId = naam => { const n = String(naam || '').trim().toLowerCase(); const k = last.alleKlanten.find(x => x.naam.toLowerCase() === n) || last.alleKlanten.filter(x => x.naam.toLowerCase().includes(n)); return Array.isArray(k) ? (k.length === 1 ? k[0].id : null) : k.id; };
 function plan() {
-  return [...document.querySelectorAll('[data-plan]')].map(i => ({ product_id: Number(i.dataset.plan), leverancier_id: Number(i.closest('tr')?.querySelector('[data-act="order-lev"]')?.value || i.dataset.lev), dozen: Number(i.value) }));
+  return [...document.querySelectorAll('[data-plan]')].map(i => ({ product_id: Number(i.dataset.plan), leverancier_id: Number(i.dataset.lev), dozen: Math.max(0, Math.round(Number(i.value) || 0)) }));
 }
+// keep the totals, the difference with what customers asked and the mail text up to date while Jan types
+function sums() {
+  let all = 0;
+  for (const card of document.querySelectorAll('.bs-sup')) {
+    const lid = Number(card.dataset.lev); let t = 0;
+    for (const i of card.querySelectorAll('[data-plan]')) {
+      const v = Math.max(0, Math.round(Number(i.value) || 0)); t += v;
+      const w = i.parentElement.querySelector('.bs-dw'); if (w) w.innerHTML = diffTag(v, Number(i.dataset.ask));
+    }
+    all += t;
+    const s = card.querySelector(`[data-sum="${lid}"]`); if (s) s.textContent = fNum(t);
+    const m = card.querySelector(`[data-mail="${lid}"]`), l = last.leveranciers.find(x => x.id === lid);
+    if (m && l) m.href = `mailto:${l.email}?subject=${encodeURIComponent(`Pedido semana ${last.week} - Campo International`)}&body=${encodeURIComponent(orderText(last, l, planFor(lid)))}`;
+  }
+  const a = document.querySelector('[data-sum="all"]'); if (a) a.textContent = fNum(all);
+}
+const planFor = lid => plan().filter(x => x.leverancier_id === lid && x.dozen > 0).map(x => ({ ...last.producten.find(p => p.id === x.product_id), te: x.dozen }));
 
 const nOf = (sel) => Math.max(0, Math.round(Number(document.querySelector(sel)?.value) || 0));
 export const actions = {
+  'order-for': el => {
+    const f = document.querySelector('[data-form="order"]'); if (!f) return;
+    f.klant.value = el.dataset.naam; f.scrollIntoView({ behavior: 'smooth', block: 'center' }); f.product_id.focus();
+  },
   'deal-yes': async (el, ctx) => {
     const n = nOf(`input[data-n-id="${el.dataset.id}"][data-n-k="${el.dataset.k}"]`);
     if (!n) { toast('Vul het aantal dozen in.'); return; }
@@ -233,14 +278,14 @@ export const actions = {
   'order-again': async (el, ctx) => { el.disabled = true; const r = await api('/week/bestellen/vorige', { method: 'POST', body: { maandag: last.maandag, klant_id: Number(el.dataset.k) } }); toast(`${r.regels} ${r.regels === 1 ? 'regel' : 'regels'} genoteerd, zoals vorige keer.`); ctx.refresh(); },
   'order-copy': async el => {
     const lid = Number(el.dataset.lev), l = last.leveranciers.find(x => x.id === lid);
-    const ps = plan().filter(x => x.leverancier_id === lid && x.dozen > 0).map(x => ({ ...last.producten.find(p => p.id === x.product_id), te: x.dozen }));
-    await copy(orderText(last, l, ps));
+    await copy(orderText(last, l, planFor(lid)));
   },
   'order-place': async (el, ctx) => {
     const items = plan().filter(x => x.dozen > 0);
     if (!items.length) { toast('Er staat nog niets om te bestellen.'); return; }
     el.disabled = true;
     const r = await api('/week/bestellen/plaatsen', { method: 'POST', body: { maandag: last.maandag, regels: items } });
+    planEdits.clear(); levKeuze.clear();
     toast(`Besteld: ${r.partijen.map(p => `${p.leverancier} (batch ${p.nummer})`).join(', ')}.`);
     ctx.refresh();
   },
@@ -258,8 +303,19 @@ export function mount(ctx) {
     const again = document.querySelector('[data-form="order"] input[name="klant"]'); if (again) again.focus();
   });
 }
+export function onInput(e) {
+  const el = e.target;
+  if (!el.matches('[data-plan]')) return;
+  planEdits.set(Number(el.dataset.plan), Math.max(0, Math.round(Number(el.value) || 0)));
+  sums();
+  return true;
+}
 export async function onChange(e, ctx) {
   const el = e.target;
+  if (el.matches('select[data-act="order-lev"]')) {
+    for (const i of document.querySelectorAll('[data-plan]')) planEdits.set(Number(i.dataset.plan), Math.max(0, Math.round(Number(i.value) || 0)));
+    levKeuze.set(Number(el.dataset.p), Number(el.value)); ctx.refresh(); return;
+  }
   if (el.matches('select[data-lead]')) { await api(`/week/kansen/${el.dataset.lead}`, { method: 'PATCH', body: { status: el.value } }).catch(x => toast(x.message)); toast('Bijgewerkt.'); ctx.refresh(); return; }
   if (el.matches('[data-act="order-set"]')) {
     await api('/week/bestellen/regel', { method: 'POST', body: { maandag: last.maandag, klant_id: Number(el.dataset.k), product_id: Number(el.dataset.p), dozen: Math.max(0, Number(el.value) || 0) } }).catch(x => toast(x.message));

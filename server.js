@@ -11,6 +11,8 @@ import { syncSent } from './src/outlook.js';
 import { verify as waVerify, receive as waReceive } from './src/ingest/whatsapp.js';
 import { startMailPolling } from './src/ingest/mail.js';
 import { aiCheck } from './src/ingest/ai.js';
+import { aanvraag } from './src/website.js';
+import { readFileSync } from 'node:fs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const pub = path.join(root, 'public');
@@ -46,6 +48,8 @@ app.post('/api/login', login);
 app.post('/api/logout', logout);
 app.get('/api/status', (req, res) => res.json({ ingelogd: !!session(req), inloggen: loginEnabled(), database: dbReady }));
 app.use('/api', (req, res, next) => (dbReady ? next() : res.status(503).json({ fout: dbError ? `De database is niet bereikbaar: ${dbError}` : 'De database start nog op. Probeer het zo opnieuw.' })));
+// the website's price-list request: public, small, and only ever adds a lead for Jan
+app.post('/api/website/aanvraag', (req, res) => aanvraag(req, res).catch(e => { console.error('[website]', e.message); res.status(500).json({ fout: 'Er ging iets mis.' }); }));
 app.use('/api', requireAuth, api);
 
 // static files: images and fonts may be cached long; pages, scripts and styles are checked every time,
@@ -60,8 +64,36 @@ app.get('/desk/vendor/pdf.mjs', (req, res) => {
 });
 app.use('/desk', express.static(path.join(pub, 'desk'), { index: 'index.html', setHeaders: longCache }));
 app.get(/^\/desk(\/.*)?$/, (req, res) => res.sendFile(path.join(pub, 'desk', 'index.html')));
-app.use(express.static(pub, { index: 'index.html', setHeaders: longCache }));
-app.use((req, res) => res.status(404).sendFile(path.join(pub, 'index.html')));
+// the front page: the head is filled in per request, so search engines and link previews get the right address.
+// Indexing stays off until INDEXEREN=ja (for the real domain); SITE_URL fixes the address (e.g. https://www.campointernational.nl).
+const SITE_LANGS = ['nl', 'en', 'de', 'fr', 'es', 'it', 'pl'];
+const homeHtml = readFileSync(path.join(pub, 'index.html'), 'utf8');
+function frontPage(req, res, status = 200) {
+  const base = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+  const index = process.env.INDEXEREN === 'ja' && status === 200;
+  const esc = v => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const head = [
+    `<meta name="robots" content="${index ? 'index, follow' : 'noindex, nofollow'}">`,
+    `<link rel="canonical" href="${esc(base)}/">`,
+    ...SITE_LANGS.map(l => `<link rel="alternate" hreflang="${l}" href="${esc(base)}/?lang=${l}">`),
+    `<link rel="alternate" hreflang="x-default" href="${esc(base)}/">`,
+    `<meta property="og:url" content="${esc(base)}/">`,
+    `<meta property="og:image" content="${esc(base)}/img/delen.png">`,
+  ].join('\n');
+  res.status(status).set('Cache-Control', 'no-cache').type('html').send(homeHtml.replace('<meta name="robots" content="noindex, nofollow">', head));
+}
+app.get(['/', '/index.html'], (req, res) => frontPage(req, res));
+app.get('/robots.txt', (req, res) => {
+  const base = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+  res.type('text/plain').send(process.env.INDEXEREN === 'ja' ? `User-agent: *\nDisallow: /desk/\nDisallow: /api/\nSitemap: ${base}/sitemap.xml\n` : 'User-agent: *\nDisallow: /\n');
+});
+app.get('/sitemap.xml', (req, res) => {
+  const base = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+  const alt = SITE_LANGS.map(l => `<xhtml:link rel="alternate" hreflang="${l}" href="${base}/?lang=${l}"/>`).join('');
+  res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml"><url><loc>${base}/</loc>${alt}</url></urlset>\n`);
+});
+app.use(express.static(pub, { index: false, setHeaders: longCache }));
+app.use((req, res) => frontPage(req, res, 404));
 
 const port = Number(process.env.PORT || 8080);
 app.listen(port, () => console.log(`[web] Campo luistert op poort ${port}`));

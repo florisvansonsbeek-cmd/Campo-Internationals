@@ -83,4 +83,4 @@ export function mount(ctx) {
   centerSlider();
 }
 export function onChange(e, ctx) { return blad.onChange(e, ctx) || bestellen.onChange(e, ctx); }
-export function onInput(e, ctx) { return relaties.onInput(e, ctx); }
+export function onInput(e, ctx) { return relaties.onInput(e, ctx) || bestellen.onInput(e, ctx); }
