@@ -1,0 +1,17 @@
+{
+  "name": "Campo · Bestellingen",
+  "short_name": "Bestellingen",
+  "description": "De bestellingen van de week bij Campo: wijzigen, toevoegen, weghalen.",
+  "start_url": "/app/",
+  "scope": "/app/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f5f0",
+  "theme_color": "#10291e",
+  "lang": "nl",
+  "icons": [
+    { "src": "/app/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/app/icon-512-mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

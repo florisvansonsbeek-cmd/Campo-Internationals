@@ -3,6 +3,7 @@
 De website van Campo International (Nootdorp) en de **Campo desk** erachter.
 
 - **Website** (`/`): bewust discreet (Jan wil zijn niche houden): stekken en stammen voor kwekerijen en vakhandel, zonder herkomst, leveranciers, ritme, producten of maten; assortiment en prijzen alleen op aanvraag via een formulier **Prijslijst aanvragen** (komt in de desk als kans bij Nieuwe klanten, "via de website"; er gaat niets automatisch terug) en de pagina voor leveranciers. Zeven talen (`?lang=nl` enzovoort). De server vult de kop per bezoek (canonical, hreflang, deelplaatje `/img/delen.png`), met `robots.txt` en `sitemap.xml`.
+- **Bestel-app** (`/app/`): Jans bestellingen van de week op zijn telefoon, te installeren op het beginscherm (PWA). Per klant grote − en + per plant (slaat zichzelf op), plant toevoegen, weghalen met ongedaan maken, "zelfde als vorige keer", een klant toevoegen, per plant wie wat vroeg, week wisselen. Zelfde inlog en API als de desk (`/api/week/bestellen`); er gaat niets naar buiten.
 - **Campo desk** (`/desk/`): Jans week, van het telefoontje van de klant tot de factuur in zijn mail.
 
 Uitgangspunt: **de desk leest, telt, verdeelt en zet klaar; Jan bestelt, keurt goed en verstuurt.** Er wordt niets automatisch besteld, gemaild of betaald.

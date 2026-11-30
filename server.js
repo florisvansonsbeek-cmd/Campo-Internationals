@@ -30,7 +30,7 @@ app.use((req, res, next) => {
   res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   // nothing from the API or the health check may be kept by the browser or Railway's edge cache
   if (req.path.startsWith('/api') || req.path === '/healthz') res.set('Cache-Control', 'no-store');
-  if (req.path.startsWith('/desk') || req.path.startsWith('/api')) {
+  if (req.path.startsWith('/desk') || req.path.startsWith('/api') || req.path.startsWith('/app')) {
     res.set('X-Frame-Options', 'SAMEORIGIN');
     res.set('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'");
   }
@@ -64,6 +64,10 @@ app.get('/desk/vendor/pdf.mjs', (req, res) => {
 });
 app.use('/desk', express.static(path.join(pub, 'desk'), { index: 'index.html', setHeaders: longCache }));
 app.get(/^\/desk(\/.*)?$/, (req, res) => res.sendFile(path.join(pub, 'desk', 'index.html')));
+// Campo · Bestellingen: Jan's order app for his phone (installable), on the desk's own sign-in and API
+app.get(/^\/app$/, (req, res) => res.redirect(301, '/app/'));
+app.get('/app/sw.js', (req, res) => { res.set('Cache-Control', 'no-cache').set('Service-Worker-Allowed', '/app/'); res.type('text/javascript').sendFile(path.join(pub, 'app', 'sw.js')); });
+app.use('/app', express.static(path.join(pub, 'app'), { index: 'index.html', setHeaders: (res, file) => { if (file.endsWith('.webmanifest')) res.type('application/manifest+json'); longCache(res, file); } }));
 // the front page: the head is filled in per request, so search engines and link previews get the right address.
 // Indexing stays off until INDEXEREN=ja (for the real domain); SITE_URL fixes the address (e.g. https://www.campointernational.nl).
 const SITE_LANGS = ['nl', 'en', 'de', 'fr', 'es', 'it', 'pl'];

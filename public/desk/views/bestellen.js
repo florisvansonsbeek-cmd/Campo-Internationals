@@ -172,7 +172,7 @@ function orderPart(d) {
   const step = (n, id, title, sub, st) => `<li class="is-${st}"><a href="#${id}"><span class="n">${st === 'done' ? icon('check') : n}</span><span><b>${title}</b><small>${sub}</small></span></a></li>`;
   const s3 = placed.length ? 'done' : (today || late) ? 'now' : 'todo';
   return `<div class="part-h"><div><h2>Bestellen voor week ${d.week}</h2><p>Binnen in Nootdorp op ${h(dLong(d.maandag))}. Klanten bellen de hele week; op ${h(dLong(d.bestellen))} bestel je bij de leveranciers.</p></div>
-      <div class="acts">${weekNav('handel', d.maandag, '&deel=bestellen')}</div></div>
+      <div class="acts"><a class="btn btn-line" href="/app/" target="_blank" rel="noopener" title="Bestellingen wijzigen op je telefoon; zet hem op je beginscherm">${icon('phone')}Bestel-app</a>${weekNav('handel', d.maandag, '&deel=bestellen')}</div></div>
     <ol class="bs-steps">
       ${step(1, 'bs-tel', 'Telefoon', d.totaal.klanten ? `${fNum(d.totaal.klanten)} klanten · ${dozen(d.totaal.dozen)}` : 'nog niemand gebeld', placed.length ? 'done' : 'now')}
       ${step(2, 'bs-bel', 'Nog bellen', d.nogNiet.length ? `${fNum(d.nogNiet.length)} vaste ${d.nogNiet.length === 1 ? 'klant' : 'klanten'} nog niet gehoord` : 'iedereen gehoord', d.nogNiet.length ? (placed.length ? 'todo' : 'warn') : 'done')}
