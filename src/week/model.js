@@ -163,7 +163,22 @@ export function allocate(demand, lines) {
 const AGAIN = 'CASE WHEN verdeling.dozen = 0 THEN clock_timestamp() ELSE verdeling.sinds END';
 
 // the desk's proposal follows what is known (confirmation, shipping papers, the count); Jan's own choices and approved slips stay put
+// The lock on top of Verdelen. Closed, nothing in that week's hand-out moves: Jan's changes are refused and the desk's
+// own proposal stands still too (a count at Binnen or a new order no longer shifts boxes). Approving slips closes it.
+export async function lockOf(maandag) {
+  const w = await one('SELECT slot_op, slot_door FROM weken WHERE maandag = $1', [maandag]);
+  return { dicht: !!w?.slot_op, op: w?.slot_op || null, door: w?.slot_door || null };
+}
+export async function setLock(maandag, dicht, wie) {
+  await ensureWeek(maandag);
+  await q('UPDATE weken SET slot_op = CASE WHEN $2 THEN now() ELSE NULL END, slot_door = $3 WHERE maandag = $1', [maandag, !!dicht, wie]);
+  await log(wie, dicht ? 'Verdelen op slot' : 'Verdelen van het slot', 'week', null, { maandag });
+  if (!dicht) await syncProposal(maandag);
+  return lockOf(maandag);
+}
+
 export async function syncProposal(maandag) {
+  if ((await lockOf(maandag)).dicht) return 0;
   const d = await weekData(maandag);
   if (!d.regels.length) return 0;
   const locked = new Set(d.slips.filter(s => s.pakbon && s.pakbon.status === 'akkoord').map(s => s.klant_id));
@@ -302,6 +317,25 @@ export async function moveBoxes({ regel_id, van = null, naar = null, dozen = nul
   await log(wie, 'Dozen verplaatst', 'partij_regel', r.id, { van: van || 'loods', naar: naar || 'loods', dozen: n, partij: r.nummer });
   await syncProposal(r.maandag);
   return { verplaatst: n, maandag: r.maandag };
+}
+
+// The free boxes of one plant, over all shipments of the week (the line with the most first), from the loods to a
+// customer: for the sheet of what has no destination yet, in Bestellen en relaties
+export async function giveFree({ maandag, product_id, klant_id, dozen, heropen = false }, wie) {
+  const n = Math.round(Number(dozen));
+  if (!Number.isInteger(n) || n < 1) throw fail('Een heel aantal dozen, 1 of meer.');
+  const d = await weekData(maandag);
+  const lines = d.regels.filter(r => r.product_id === Number(product_id) && r.rest > 0).sort((a, b) => b.rest - a.rest);
+  const free = sum(lines, r => r.rest);
+  if (!free) throw fail('Van deze plant staat niets meer vrij in de loods.');
+  let left = Math.min(n, free), moved = 0;
+  for (const r of lines) {
+    if (left <= 0) break;
+    const k = Math.min(left, r.rest);
+    await moveBoxes({ regel_id: r.id, van: null, naar: Number(klant_id), dozen: k, heropen: heropen && !moved }, wie);
+    moved += k; left -= k;
+  }
+  return { verplaatst: moved, maandag };
 }
 
 // A customer's order, or part of it, in one go: every chosen line of his to another customer or to the loods (from the
@@ -656,6 +690,8 @@ export async function approveSlips(maandag, klantIds = null, wie) {
   const { slipConcept } = await import('./mail.js');
   for (const m of made) await slipConcept(m.id);
   await log(wie, made.length === 1 ? `Pakbon ${made[0].nummer} akkoord` : `${made.length} pakbonnen akkoord`, 'week', null, { maandag, nummers: made.map(m => m.nummer) });
+  // approved: the hand-out of the week goes on the lock (Jan opens it again to change anything)
+  await q('UPDATE weken SET slot_op = now(), slot_door = $2 WHERE maandag = $1', [maandag, wie]);
   return made;
 }
 

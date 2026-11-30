@@ -7,7 +7,7 @@ import { addDays, focusMonday, isMonday, isoWeek, mondayOf, today, passed, r2, s
 import {
   weekData, syncProposal, setAllocation, resetAllocation, setRate, countBoxes, uncount, approveSlips, reopenSlip, markSlipsExact, markPartijExact,
   orderBook, addOrder, copyPrevious, placeOrders, updateLine, setStage, updatePartij, overview, badges, company, DEFAULT_COMPANY, weekTasks, deviations, proposeBatchNumber, markArrived, excludeCustomer, markChecked,
-  moveBoxes, moveMany, setShare, addWeekCustomer, removeWeekCustomer, addLine, removeLine } from './model.js';
+  moveBoxes, moveMany, setShare, addWeekCustomer, removeWeekCustomer, addLine, removeLine, lockOf, setLock, giveFree } from './model.js';
 import { slipDoc, slipPdfById, slipConcept } from './mail.js';
 import { customerList, customerDetail, yearData } from './stats.js';
 import { yearWorkbook, sheetRows } from './excel.js';
@@ -227,12 +227,11 @@ week.post('/partijen/:id/document', wrap(async (req, res) => {
 }));
 
 // ---------------------------------------------------------------- Maandag: rate, count, hand out
-week.get('/maandag', wrap(async (req, res) => {
-  const m = await pickMonday(req, workMonday);
-  await syncProposal(m);
-  const d = await weekData(m);
-  const lastRates = await rows(`SELECT maandag, koers FROM weken WHERE koers IS NOT NULL AND maandag < $1 ORDER BY maandag DESC LIMIT 8`, [m]);
-  // per product: what was asked and what each customer got
+// Who could take the free boxes of a plant: who misses it comes first, with what he misses; then who asked for it this
+// week; then who bought it most in ten weeks. Never a customer who is out this week, or whose invoice was sent or is in
+// the real Exact (an approved slip opens again when Jan changes that customer, with the lock open). The same for the
+// loods in Verdelen and for the sheet of what has no destination in Bestellen en relaties.
+async function takersOf(d, m) {
   const asked = new Map();
   for (const o of d.orders) asked.set(`${o.klant_id}:${o.product_id}`, o.dozen);
   const got = new Map();
@@ -240,12 +239,8 @@ week.get('/maandag', wrap(async (req, res) => {
   const productsIn = new Set(d.regels.map(r => r.product_id));
   const tekort = d.orders.filter(o => productsIn.has(o.product_id) && (got.get(`${o.klant_id}:${o.product_id}`) || 0) < o.dozen)
     .map(o => ({ klant_id: o.klant_id, klant: o.klant, product_id: o.product_id, product: `${o.product?.naam} ${o.product?.maat}`, gevraagd: o.dozen, krijgt: got.get(`${o.klant_id}:${o.product_id}`) || 0 }));
-  const nietIn = d.orders.filter(o => !productsIn.has(o.product_id)).map(o => ({ klant: o.klant, product: `${o.product?.naam} ${o.product?.maat}`, dozen: o.dozen }));
-  // who could take what is left: who asked for it this week first, then who buys it most
   const fans = d.regels.some(r => r.rest > 0) ? await rows(`SELECT r.product_id, p.klant_id, k.naam, sum(r.dozen) AS dozen FROM pakbon_regels r JOIN pakbonnen p ON p.id = r.pakbon_id JOIN klanten k ON k.id = p.klant_id
       WHERE p.maandag >= $1::date - 70 AND p.maandag < $1 AND r.product_id = ANY($2) GROUP BY r.product_id, p.klant_id, k.naam ORDER BY sum(r.dozen) DESC`, [m, [...productsIn]]) : [];
-  // who misses this plant comes first, and gets what he misses; then who asked for it most, then who buys it most.
-  // Never a customer who is out this week, or whose slip is already approved.
   const slipsDone = d.slips.filter(s => s.pakbon && s.pakbon.status === 'akkoord').map(s => s.klant_id);
   // an approved slip opens again when Jan changes that customer; it stays fixed when the invoice was sent, or is in the
   // real Exact (from the demo-Exact the desk takes it out again)
@@ -255,6 +250,31 @@ week.get('/maandag', wrap(async (req, res) => {
     return [s.klant_id, { id: s.pakbon.id, nummer: s.pakbon.nummer, demoExact: inEx && exactBron === 'demo',
       hard: s.concept?.status === 'verstuurd' ? 'verstuurd' : inEx && exactBron !== 'demo' ? 'exact' : null }];
   }));
+  const hardDone = slipsDone.filter(k => vastPakbon[k]?.hard);
+  const outIds = [...groupBy(d.orders, o => o.klant_id)].filter(([k]) => {
+    const vs = d.regels.flatMap(r => r.verdeling.filter(v => v.klant_id === k));
+    return vs.length && vs.every(v => v.door === 'jan' && v.dozen === 0);
+  }).map(([k, os]) => ({ k, os }));
+  const noGive = new Set([...hardDone, ...outIds.map(x => x.k)]);
+  // the candidates for so many free boxes of one plant, best first
+  const forPlant = (pid, free) => {
+    const mist = tekort.filter(t => t.product_id === pid && !noGive.has(t.klant_id)).sort((a, b) => (b.gevraagd - b.krijgt) - (a.gevraagd - a.krijgt))
+      .map(t => ({ klant_id: t.klant_id, klant: t.klant, soort: 'mist', reden: `mist ${t.gevraagd - t.krijgt}`, dozen: Math.min(free, t.gevraagd - t.krijgt) }));
+    const here = d.orders.filter(o => o.product_id === pid && !noGive.has(o.klant_id) && !mist.some(x => x.klant_id === o.klant_id)).sort((a, b) => b.dozen - a.dozen).slice(0, 3)
+      .map(o => ({ klant_id: o.klant_id, klant: o.klant, soort: 'vroeg', reden: `vroeg ${o.dozen}`, dozen: free }));
+    const more = fans.filter(f => f.product_id === pid && !noGive.has(f.klant_id) && ![...mist, ...here].some(x => x.klant_id === f.klant_id)).slice(0, 3)
+      .map(f => ({ klant_id: f.klant_id, klant: f.naam, soort: 'koopt', reden: `${f.dozen} dozen in 10 weken`, dozen: free }));
+    return [...mist, ...here, ...more];
+  };
+  return { asked, tekort, slipsDone, vastPakbon, outIds, forPlant, productsIn };
+}
+week.get('/maandag', wrap(async (req, res) => {
+  const m = await pickMonday(req, workMonday);
+  await syncProposal(m);
+  const d = await weekData(m);
+  const lastRates = await rows(`SELECT maandag, koers FROM weken WHERE koers IS NOT NULL AND maandag < $1 ORDER BY maandag DESC LIMIT 8`, [m]);
+  const { asked, tekort, slipsDone, vastPakbon, outIds, forPlant, productsIn } = await takersOf(d, m);
+  const nietIn = d.orders.filter(o => !productsIn.has(o.product_id)).map(o => ({ klant: o.klant, product: `${o.product?.naam} ${o.product?.maat}`, dozen: o.dozen }));
   // per shipment: the approved slips with boxes from it (going back to "onderweg" opens them again)
   const partOf = new Map(d.regels.map(r => [r.id, r.partij_id])), usedBy = new Map();
   for (const s of d.slips.filter(x => x.pakbon && x.pakbon.status === 'akkoord')) {
@@ -263,21 +283,7 @@ week.get('/maandag', wrap(async (req, res) => {
       usedBy.get(pid).push({ klant_id: s.klant_id, klant: s.klant, nummer: s.pakbon.nummer, hard: vastPakbon[s.klant_id]?.hard || null, demoExact: !!vastPakbon[s.klant_id]?.demoExact });
     }
   }
-  const hardDone = slipsDone.filter(k => vastPakbon[k]?.hard);
-  const outIds = [...groupBy(d.orders, o => o.klant_id)].filter(([k]) => {
-    const vs = d.regels.flatMap(r => r.verdeling.filter(v => v.klant_id === k));
-    return vs.length && vs.every(v => v.door === 'jan' && v.dozen === 0);
-  }).map(([k, os]) => ({ k, os }));
-  const noGive = new Set([...hardDone, ...outIds.map(x => x.k)]);
-  const over = d.regels.filter(r => r.rest > 0).map(r => {
-    const mist = tekort.filter(t => t.product_id === r.product_id && !noGive.has(t.klant_id)).sort((a, b) => (b.gevraagd - b.krijgt) - (a.gevraagd - a.krijgt))
-      .map(t => ({ klant_id: t.klant_id, klant: t.klant, reden: `mist ${t.gevraagd - t.krijgt}`, dozen: Math.min(r.rest, t.gevraagd - t.krijgt) }));
-    const here = d.orders.filter(o => o.product_id === r.product_id && !noGive.has(o.klant_id) && !mist.some(m => m.klant_id === o.klant_id)).sort((a, b) => b.dozen - a.dozen).slice(0, 3)
-      .map(o => ({ klant_id: o.klant_id, klant: o.klant, reden: `vroeg ${o.dozen}`, dozen: r.rest }));
-    const more = fans.filter(f => f.product_id === r.product_id && !noGive.has(f.klant_id) && ![...mist, ...here].some(h => h.klant_id === f.klant_id)).slice(0, 3)
-      .map(f => ({ klant_id: f.klant_id, klant: f.naam, reden: `${f.dozen} dozen in 10 weken`, dozen: r.rest }));
-    return { regel_id: r.id, nummer: r.nummer, product: `${r.product} ${r.maat}`, rest: r.rest, suggesties: [...mist, ...here, ...more].slice(0, 4) };
-  });
+  const over = d.regels.filter(r => r.rest > 0).map(r => ({ regel_id: r.id, nummer: r.nummer, product: `${r.product} ${r.maat}`, rest: r.rest, suggesties: forPlant(r.product_id, r.rest).slice(0, 4) }));
   // every plant Campo ever had (also the ones no longer in the range), with when and for how much each supplier last
   // sent it: for adding a plant by hand
   const eerder = await rows(`SELECT DISTINCT ON (r.product_id, p.leverancier_id) r.product_id, p.leverancier_id, l.naam AS leverancier, p.maandag, r.prijs_usd, r.per_doos
@@ -312,6 +318,7 @@ week.get('/maandag', wrap(async (req, res) => {
     extra: await rows(`SELECT w.klant_id, k.naam AS klant, k.plaats FROM week_klanten w JOIN klanten k ON k.id = w.klant_id WHERE w.maandag = $1 ORDER BY k.naam`, [m]),
     producten: allePlanten,
     stappen: await stepsOf(m),
+    slot: await lockOf(m),
     taken: weekTasks(d).filter(t => t.stap === 'maandag'),
   });
 }));
@@ -343,7 +350,7 @@ week.post('/weken/:maandag/klant-eruit', wrap(async (req, res) => {
   if (!isMonday(req.params.maandag)) return bad(res, 'Geen maandag.');
   const k = int(req.body?.klant_id);
   if (!k) return bad(res, 'Welke klant?');
-  const out = await step(req.params.maandag, `${await klantNaam(k)} eruit deze week`, who(req), () => excludeCustomer(req.params.maandag, k, who(req), { heropen: !!req.body?.heropen }));
+  const out = await step(req.params.maandag, `${await klantNaam(k)} eruit deze week`, who(req), () => excludeCustomer(req.params.maandag, k, who(req), { heropen: true }));
   res.json({ ok: true, ...out });
 }));
 // the Excel for Exact: per sales line the plant, the size, how many, the price per piece, the plant passport number,
@@ -357,7 +364,8 @@ week.get('/weken/:maandag/exact.xlsx', wrap(async (req, res) => {
   await wb.xlsx.write(res);
   res.end();
 }));
-// Every change to the hand-out below is a step: the arrows in Verdelen take it back (←) and do it again (→)
+// Every change to the hand-out below is a step: the arrows in Verdelen take it back (←) and do it again (→). A step
+// only goes with the lock open, and then a change to a customer whose slip is approved opens that slip again.
 week.put('/verdeling', wrap(async (req, res) => {
   const r = int(req.body?.regel_id), k = int(req.body?.klant_id), dz = int(req.body?.dozen);
   if (!r || !k || dz == null || dz < 0 || dz > 9999) return bad(res, 'Een heel aantal dozen.');
@@ -374,7 +382,7 @@ week.post('/verdeling/verplaats', wrap(async (req, res) => {
   if (!L) return res.status(404).json({ fout: 'Deze regel bestaat niet meer.' });
   const a = await klantNaam(van), z = await klantNaam(naar);
   const out = await step(L.maandag, o => `${doos(o.verplaatst)} ${L.plant} van ${a} naar ${z}`, who(req),
-    () => moveBoxes({ regel_id: r, van, naar, dozen: b.dozen == null || b.dozen === '' ? null : int(b.dozen), heropen: !!b.heropen }, who(req)));
+    () => moveBoxes({ regel_id: r, van, naar, dozen: b.dozen == null || b.dozen === '' ? null : int(b.dozen), heropen: true }, who(req)));
   res.json({ ok: true, ...out });
 }));
 // a customer in the hand-out before he gets anything, and out of it again
@@ -401,7 +409,7 @@ week.post('/partijen/:id/regels', wrap(async (req, res) => {
   if (!p) return res.status(404).json({ fout: 'Deze zending bestaat niet.' });
   const k = int(b.klant_id) || null, naar = k ? ` voor ${await klantNaam(k)}` : ', vrij in de loods';
   const out = await step(p.maandag, o => `${o.nieuw ? 'Nieuwe plant' : 'Plant'} ${o.product} toegevoegd: ${doos(o.dozen)} op ${o.nummer}${naar}`, who(req),
-    () => addLine({ partij_id: pid, product_id: int(b.product_id), nieuw, dozen: b.dozen, per_doos: b.per_doos, prijs_usd: b.prijs_usd, klant_id: k, heropen: !!b.heropen }, who(req)));
+    () => addLine({ partij_id: pid, product_id: int(b.product_id), nieuw, dozen: b.dozen, per_doos: b.per_doos, prijs_usd: b.prijs_usd, klant_id: k, heropen: true }, who(req)));
   res.json({ ok: true, ...out });
 }));
 week.delete('/partij-regels/:id', wrap(async (req, res) => {
@@ -419,7 +427,7 @@ week.post('/verdeling/verplaats-veel', wrap(async (req, res) => {
   const L = await regelInfo(int(regels[0]?.regel_id));
   const a = await klantNaam(van), z = await klantNaam(naar);
   const out = await step(L?.maandag, o => `Bestelling van ${a} (${doos(o.verplaatst)}) naar ${z}${o.bestelling?.length ? ', en van zijn bestelling af' : ''}`, who(req),
-    () => moveMany({ van, naar, regels, afbestellen: !!b.afbestellen, herstel, heropen: !!b.heropen }, who(req)));
+    () => moveMany({ van, naar, regels, afbestellen: !!b.afbestellen, herstel, heropen: true }, who(req)));
   res.json({ ok: true, ...out });
 }));
 week.put('/verdeling/aantal', wrap(async (req, res) => {
@@ -428,7 +436,7 @@ week.put('/verdeling/aantal', wrap(async (req, res) => {
   const L = await regelInfo(r);
   if (!L) return res.status(404).json({ fout: 'Deze regel bestaat niet meer.' });
   const was = (await one('SELECT dozen FROM verdeling WHERE regel_id = $1 AND klant_id = $2', [r, k]))?.dozen || 0;
-  const out = await step(L.maandag, `${L.plant} bij ${await klantNaam(k)}: ${was} naar ${doos(dz)}`, who(req), () => setShare({ regel_id: r, klant_id: k, dozen: dz, heropen: !!req.body?.heropen }, who(req)));
+  const out = await step(L.maandag, `${L.plant} bij ${await klantNaam(k)}: ${was} naar ${doos(dz)}`, who(req), () => setShare({ regel_id: r, klant_id: k, dozen: dz, heropen: true }, who(req)));
   res.json({ ok: true, ...out });
 }));
 week.post('/weken/:maandag/voorstel', wrap(async (req, res) => {
@@ -438,15 +446,31 @@ week.post('/weken/:maandag/voorstel', wrap(async (req, res) => {
   const out = await step(req.params.maandag, wat, who(req), () => resetAllocation(req.params.maandag, { klant_id: k, product_id: p }, who(req)));
   res.json({ ok: true, ...out });
 }));
+// the free boxes of one plant, over all shipments, to a customer (the sheet in Bestellen en relaties)
+week.post('/verdeling/geef', wrap(async (req, res) => {
+  const b = req.body || {}, pid = int(b.product_id), k = int(b.klant_id), n = int(b.dozen);
+  if (!isMonday(b.maandag) || !pid || !k || !n || n < 1 || n > 9999) return bad(res, 'Kies de plant, de klant en het aantal dozen.');
+  const p = await one(`SELECT naam || ' ' || maat AS plant FROM producten WHERE id = $1`, [pid]);
+  if (!p) return res.status(404).json({ fout: 'Deze plant bestaat niet.' });
+  const naar = await klantNaam(k);
+  const out = await step(b.maandag, o => `${doos(o.verplaatst)} ${p.plant} uit de loods naar ${naar}`, who(req),
+    () => giveFree({ maandag: b.maandag, product_id: pid, klant_id: k, dozen: n, heropen: true }, who(req)));
+  res.json({ ok: true, ...out });
+}));
+// the lock on top of Verdelen: closed, nothing in the hand-out moves (approving slips closes it)
+week.post('/weken/:maandag/slot', wrap(async (req, res) => {
+  if (!isMonday(req.params.maandag)) return bad(res, 'Geen maandag.');
+  res.json({ ok: true, slot: await setLock(req.params.maandag, !!req.body?.dicht, who(req)) });
+}));
 // the arrows: the last step back, and again
 week.post('/weken/:maandag/terug', wrap(async (req, res) => {
   if (!isMonday(req.params.maandag)) return bad(res, 'Geen maandag.');
-  const out = await stepBack(req.params.maandag, { heropen: !!req.body?.heropen, stap: int(req.body?.stap) }, who(req));
+  const out = await stepBack(req.params.maandag, { stap: int(req.body?.stap) }, who(req));
   res.json({ ok: true, ...out, stappen: await stepsOf(req.params.maandag) });
 }));
 week.post('/weken/:maandag/vooruit', wrap(async (req, res) => {
   if (!isMonday(req.params.maandag)) return bad(res, 'Geen maandag.');
-  const out = await stepAgain(req.params.maandag, { heropen: !!req.body?.heropen }, who(req));
+  const out = await stepAgain(req.params.maandag, who(req));
   res.json({ ok: true, ...out, stappen: await stepsOf(req.params.maandag) });
 }));
 
@@ -922,6 +946,66 @@ week.get('/handel', wrap(async (req, res) => {
     leveranciers: { aantal: lv.length, letop: lv.filter(x => x.score != null && x.score < 55).length, gem: lv.length ? Math.round(sum(lv.filter(x => x.score != null), x => x.score) / Math.max(1, lv.filter(x => x.score != null).length)) : null },
     klanten: { aantal: kl.length, slapend: kl.filter(c => c.tags.some(t => t.naam === 'slapend')).length, top: kl.filter(c => c.label.naam === 'Topklant').length, kansen: kl.filter(c => c.kansen.some(k => k.soort !== 'risico')).length },
     planten: plant,
+  });
+}));
+
+// ---------------------------------------------------------------- Bestellen en relaties, in one sheet
+// What has no destination yet this week (per plant, over all shipments) and who could take it; the best deals on offer;
+// per supplier the risk at arrival this week next to his score; and how the plant prices move.
+week.get('/blad', wrap(async (req, res) => {
+  const f = focusMonday();
+  await syncProposal(f).catch(() => 0);
+  const d = await weekData(f);
+  const om = await orderMonday();
+  const [T, risk, dl, rel, pl, slot] = await Promise.all([
+    takersOf(d, f), risksOf(d), deals(om).catch(() => ({ deals: [] })), relations().catch(() => ({ leveranciers: [] })), plantStats().catch(() => null), lockOf(f),
+  ]);
+  const partij = new Map(d.partijen.map(p => [p.id, p]));
+  // the week's rate, or the last one before it (for what the free boxes are worth in euro)
+  const koers = d.koers || Number((await one('SELECT koers FROM weken WHERE koers IS NOT NULL AND maandag <= $1 ORDER BY maandag DESC LIMIT 1', [f]))?.koers || 0) || null;
+  // what has no destination, per plant: where it is, what it is worth, and who to offer it to
+  const vrij = [...groupBy(d.regels.filter(r => r.rest > 0), r => r.product_id)].map(([pid, ls]) => {
+    const free = sum(ls, r => r.rest), r0 = ls[0], usd = sum(ls, r => r.rest * r.per_doos * Number(r.std_usd || 0));
+    return {
+      product_id: pid, plant: `${r0.product} ${r0.maat}`, soort: r0.soort, dozen: free,
+      binnen: sum(ls.filter(r => passed(partij.get(r.partij_id)?.binnen_op)), r => r.rest),
+      zendingen: ls.map(r => ({ nummer: r.nummer, leverancier: r.leverancier, regio: r.regio, rest: r.rest, binnen: !!passed(partij.get(r.partij_id)?.binnen_op) })),
+      waarde_usd: r2(usd), waarde_eur: koers ? r2(usd / koers) : null,
+      voorstel: T.forPlant(pid, free).slice(0, 4).map(x => { const k = d.K.get(x.klant_id) || {}; return { ...x, plaats: k.plaats || '', telefoon: k.telefoon || null, akkoord: !!T.vastPakbon[x.klant_id] }; }),
+    };
+  }).sort((a, b) => b.dozen - a.dozen || a.plant.localeCompare(b.plant, 'nl'));
+  // the best deals on offer for the coming order (the most margin first)
+  const offers = (dl.deals || []).filter(x => x.status !== 'afgewezen');
+  // per supplier: this week's shipment and what threatens its arrival, next to his score
+  const RANK = { rood: 0, oranje: 1, groen: 2, binnen: 3 };
+  const leveranciers = (rel.leveranciers || []).map(s => {
+    const p = d.partijen.find(x => x.leverancier_id === s.id && x.regels.length), r = p ? risk.per.get(p.id) : null;
+    const weak = (s.parts || []).filter(x => x.score != null).sort((a, b) => a.score - b.score)[0];
+    return {
+      id: s.id, naam: s.naam, regio: s.regio, score: s.score, label: s.label?.naam || '', toon: s.label?.toon || '',
+      zwakst: weak && weak.score < 80 ? { naam: weak.naam, score: Math.round(weak.score), uitleg: weak.uitleg } : null,
+      optijd: (s.parts || []).find(x => x.key === 'optijd')?.uitleg || '',
+      zending: p ? { nummer: p.nummer, dozen: sum(p.regels, x => x.dozen), licht: r?.licht || null, kop: r?.kop || '', aankomst: r?.aankomst || null,
+        redenen: (r?.redenen || []).filter(x => x.ernst !== 'info').slice(0, 2).map(x => x.tekst) } : null,
+    };
+  }).sort((a, b) => (RANK[a.zending?.licht] ?? 4) - (RANK[b.zending?.licht] ?? 4) || (a.score ?? 999) - (b.score ?? 999));
+  // the plant prices: the same basket over a year, and the plants that moved most in thirteen weeks
+  const moved = p => Math.max(Math.abs(p.d_inkoop13 ?? 0), Math.abs(p.d_verkoop13 ?? 0));
+  const planten = pl ? {
+    inkoop: pl.index.inkoopNu != null ? pl.index.inkoopNu / 100 - 1 : null, verkoop: pl.index.verkoopNu != null ? pl.index.verkoopNu / 100 - 1 : null,
+    index: { inkoop: pl.index.inkoop.slice(-26), verkoop: pl.index.verkoop.slice(-26) },
+    lijst: pl.producten.filter(p => p.d_inkoop13 != null || p.d_verkoop13 != null).sort((a, b) => moved(b) - moved(a)).slice(0, 6).map(p => ({
+      id: p.id, plant: `${p.naam} ${p.maat}`, inkoop: p.inkoop, verkoop: p.verkoop, d_inkoop: p.d_inkoop13, d_verkoop: p.d_verkoop13,
+      marge: p.marge, d_marge: p.marge != null && p.marge13 != null ? p.marge - p.marge13 : null,
+      reeks: { inkoop: p.reeks.inkoop.slice(-26), verkoop: p.reeks.verkoop.slice(-26) }, tip: p.tips?.[0]?.tekst || null,
+    })),
+  } : null;
+  res.json({
+    maandag: f, week: d.week, koers: d.koers, slot, vrij, akkoord: T.slipsDone, klanten: await rows('SELECT id, naam, plaats FROM klanten ORDER BY naam'),
+    deals: { maandag: om, week: isoWeek(om).week, open: offers.filter(x => x.status === 'open').length, marge: r2(sum(offers, x => x.marge_eur || 0)),
+      lijst: offers.slice(0, 4).map(x => ({ id: x.id, status: x.status, product: `${x.product} ${x.maat}`, dozen: x.dozen, leverancier: x.leverancier, leverancier_id: x.leverancier_id, regio: x.regio,
+        prijs_usd: x.prijs_usd, normaal_usd: x.normaal_usd, marge_eur: x.marge_eur, marge_pct: x.marge_pct, kopers: x.kopers.length, rest: x.rest, goed: x.goed })) },
+    leveranciers, planten,
   });
 }));
 

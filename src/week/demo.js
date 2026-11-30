@@ -331,6 +331,8 @@ export async function seedWeekDemo({ anchor = demoAnchor(), seed = 20261127 } = 
     await lead('leverancier', 'Viveros Los Guayabos S.A.', 'Pococí', 'CR', 'Yucca elephantipes', 'Rodrigo Vargas', 'ventas@losguayabos.example', 'Yucca caña 60, 90 en 120 cm', 'Yucca komt nu alleen van Volcán Azul. Een tweede kweker in dezelfde streek vliegt met dezelfde vlucht.', 'nieuw');
     await lead('leverancier', 'Agrícola Tierra Fértil S.A.', 'San Carlos', 'CR', 'Dracaena fragrans', 'Paola Jiménez', 'export@tierrafertil.example', 'Dracaena caña 120 en 150 cm', 'Bood zich aan via WhatsApp en kan elke week leveren.', 'in_gesprek', 'Monsters gevraagd voor de week voor kerst.');
 
+    // weeks whose slips are approved are on the lock, as after approving them in the desk
+    await c.query(`UPDATE weken w SET slot_op = now(), slot_door = 'desk' WHERE EXISTS (SELECT 1 FROM pakbonnen s WHERE s.maandag = w.maandag AND s.status = 'akkoord')`);
     for (const t of ['leveranciers', 'producten', 'klanten', 'partijen', 'partij_regels', 'pakbonnen', 'pakbon_regels']) {
       await c.query(`SELECT setval(pg_get_serial_sequence('campo.${t}', 'id'), greatest((SELECT coalesce(max(id), 0) FROM campo.${t}), 1))`);
     }

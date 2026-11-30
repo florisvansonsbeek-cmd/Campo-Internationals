@@ -83,7 +83,7 @@ const chg = (v, { pts = false, good = 'up' } = {}) => {
 };
 // two lines in one small picture, each as its own change since the start: purchase (brass) and sales (green).
 // When the brass line climbs above the green one, the purchase price rose faster than the selling price.
-function spark2(a0, b0, { w = 124, hh = 30 } = {}) {
+export function spark2(a0, b0, { w = 124, hh = 30 } = {}) {
   const rel = v => { const f = v.find(x => x != null); return v.map(x => (x == null || !f ? null : x / f)); };
   const a = rel(a0), b = rel(b0);
   const all = [...a, ...b].filter(v => v != null);

@@ -60,6 +60,7 @@ const MIGRATIONS = [
   { v: 8, file: 'schema-8-verdeling.sql' },
   { v: 9, file: 'schema-9-verdelen.sql' },
   { v: 10, file: 'schema-10-stappen.sql' },
+  { v: 11, file: 'schema-11-slot.sql' },
 ];
 
 export async function migrate() {

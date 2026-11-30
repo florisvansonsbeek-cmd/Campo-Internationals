@@ -384,7 +384,7 @@ function freeBar(d) {
   return `<div class="vrij t-wait">${icon('stock')}<b>${fNum(n)} ${n === 1 ? 'doos' : 'dozen'} zonder bestemming</b>
     <span class="vrij-w">${[binnen ? `${fNum(binnen)} in de loods` : '', weg ? `${fNum(weg)} onderweg` : ''].filter(Boolean).join(' · ')}</span>
     <span class="vrij-p" data-n="${v.length}">${v.slice(0, 12).map(x => `<span class="vp" title="${h(x.batches.join(', '))}">${h(x.naam)} ${h(x.maat)} <b>${fNum(x.dozen)}</b></span>`).join('')}<span class="vp vp-more" hidden></span></span>
-    <a class="btn btn-sm btn-line" href="#/handel?deel=deals">Koper zoeken</a></div>`;
+    <a class="btn btn-sm btn-line" href="#/handel?deel=blad">Koper zoeken</a></div>`;
 }
 
 export async function render(params, query) {

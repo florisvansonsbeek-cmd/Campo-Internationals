@@ -3,12 +3,17 @@
 // customers he put in the list, the orders, the lines he added), as they were before and after. Back puts the "before"
 // rows in place, again the "after" rows, both only while those rows are still as the step left them. When something
 // else changed them in the meantime (a count at Binnen, an order), the steps so far cannot be taken back any more, and
-// the history starts again. An approved slip opens again only with the lock open, as with any change.
+// the history starts again. With the lock closed nothing goes, nor back or again; open, an approved slip opens again
+// as with any change.
 import { pool, rows, one, q, log } from '../db.js';
-import { ensureWeek, syncProposal, reopenFor } from './model.js';
+import { ensureWeek, syncProposal, reopenFor, lockOf } from './model.js';
 
 const fail = (msg, status = 400, extra = null) => Object.assign(new Error(msg), { status, extra });
 const KEEP = 100;     // steps kept per week
+// the lock on top of Verdelen: closed, no step goes, nor back or again
+async function mustBeOpen(maandag) {
+  if ((await lockOf(maandag)).dicht) throw fail('Verdelen staat op slot: er verandert niets. Open het slot bovenaan Verdelen om iets te verplaatsen.', 409, { slot: true });
+}
 
 // the rows of the hand-out of one week, by key: v boxes (line, customer), f a plant Jan hands out himself, w a customer
 // he put in the list, o an order (customer, plant), r a line he added to a shipment
@@ -35,6 +40,7 @@ const sig = (k, x) => (x == null ? '-' : k[0] === 'v' ? `${x.dozen}|${x.door}` :
 
 // Runs one change of the hand-out and keeps it as a step. "wat" says what Jan did (or makes that from the result).
 export async function step(maandag, wat, wie, fn) {
+  if (maandag) await mustBeOpen(maandag);
   const voor = maandag ? await snapshot(maandag) : null;
   const out = (await fn()) || {};
   if (!maandag) return out;
@@ -57,19 +63,21 @@ export async function stepsOf(maandag) {
   return { terug: back, vooruit: again, aantal: { terug: n.terug, vooruit: n.vooruit } };
 }
 
-export async function stepBack(maandag, { heropen = false, stap = null } = {}, wie) {
+export async function stepBack(maandag, { stap = null } = {}, wie) {
+  await mustBeOpen(maandag);
   const s = await one('SELECT * FROM verdeel_stappen WHERE maandag = $1 AND terug_op IS NULL ORDER BY id DESC LIMIT 1', [maandag]);
   if (!s) throw fail('Er is niets meer om terug te zetten.', 409);
   if (stap && s.id !== Number(stap)) throw fail('Dit was niet je laatste stap meer. Zet het terug met de pijl ← bovenaan Verdelen.', 409);
-  const r = await apply(maandag, s, s.na, s.voor, { heropen, terug: true }, wie);
+  const r = await apply(maandag, s, s.na, s.voor, { terug: true }, wie);
   await q('UPDATE verdeel_stappen SET terug_op = now() WHERE id = $1', [s.id]);
   await log(wie, `Terug: ${s.wat}`, 'week', null, { maandag });
   return { wat: s.wat, ...r };
 }
-export async function stepAgain(maandag, { heropen = false } = {}, wie) {
+export async function stepAgain(maandag, wie) {
+  await mustBeOpen(maandag);
   const s = await one('SELECT * FROM verdeel_stappen WHERE maandag = $1 AND terug_op IS NOT NULL ORDER BY id ASC LIMIT 1', [maandag]);
   if (!s) throw fail('Er is niets om opnieuw te doen.', 409);
-  const r = await apply(maandag, s, s.voor, s.na, { heropen, terug: false }, wie);
+  const r = await apply(maandag, s, s.voor, s.na, { terug: false }, wie);
   await q('UPDATE verdeel_stappen SET terug_op = NULL WHERE id = $1', [s.id]);
   await log(wie, `Opnieuw: ${s.wat}`, 'week', null, { maandag });
   return { wat: s.wat, ...r };
@@ -87,7 +95,7 @@ async function approvedOf(maandag, ks) {
   return { soft: list.filter(s => !hardOf(s)), hard: list.filter(hardOf).map(s => ({ ...s, why: hardOf(s) })) };
 }
 
-async function apply(maandag, s, expect, target, { heropen, terug }, wie) {
+async function apply(maandag, s, expect, target, { terug }, wie) {
   const cur = await snapshot(maandag);
   // still as the step left it? If not, something else changed these rows: the history starts again from here
   if (Object.keys(target).some(k => sig(k, cur.get(k)) !== sig(k, expect[k]))) {
@@ -98,10 +106,7 @@ async function apply(maandag, s, expect, target, { heropen, terug }, wie) {
   const ks = [...new Set(Object.keys(target).filter(k => k[0] === 'v' && (cur.get(k)?.dozen || 0) !== (target[k]?.dozen || 0)).map(k => Number(k.split(':')[2])))];
   const { soft, hard } = await approvedOf(maandag, ks);
   if (hard.length) throw fail(`De factuur ${hard[0].nummer} van ${hard[0].klant} is al ${hard[0].why}; die verandert de desk niet meer.`, 409);
-  if (soft.length && !heropen) {
-    const names = soft.map(x => x.klant).join(' en ');
-    throw fail(`De pakbon van ${names} is akkoord en Verdelen staat op slot. Open het slot bovenaan om dit ${terug ? 'terug te zetten' : 'opnieuw te doen'}.`, 409, { slot: true });
-  }
+  // the lock is open (or this step would not get here): an approved slip opens again, as with any change
   if (soft.length) await reopenFor(maandag, soft.map(x => x.klant_id), wie);
   const c = await pool.connect();
   try {

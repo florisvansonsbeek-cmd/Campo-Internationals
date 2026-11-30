@@ -1,15 +1,17 @@
 // Bestellen en relaties: everything around ordering and the people Campo trades with, in one tab. The slider on top
-// picks the part, each card already saying how it stands: ordering on Tuesday, good one-to-one deals to seal, possible
-// new customers, what threatens the transport, the suppliers and the customers under a magnifying glass, and what the
-// plants cost and fetch. Every part is its own small page below the slider.
+// picks the part, each card already saying how it stands. First the sheet with it all at a glance (what has no
+// destination and for whom, the best deals, the suppliers' risk and score, the price moves); then ordering on Tuesday,
+// good one-to-one deals to seal, possible new customers, what threatens the transport, the suppliers and the customers
+// under a magnifying glass, and what the plants cost and fetch. Every part is its own small page below the slider.
 import { api, h, icon, fNum, fEur } from '../core.js';
 import { dShort, dayTime } from '../wk.js';
 import * as bestellen from './bestellen.js';
 import * as relaties from './relaties.js';
 import * as vervoer from './vervoer.js';
+import * as blad from './blad.js';
 
 export const PARTS = [
-  ['bestellen', 'Bestellen', 'phone'], ['deals', 'Deals', 'tag'], ['kansen', 'Nieuwe klanten', 'star'], ['vervoer', 'Vervoer', 'plane'],
+  ['blad', 'In één blad', 'grid'], ['bestellen', 'Bestellen', 'phone'], ['deals', 'Deals', 'tag'], ['kansen', 'Nieuwe klanten', 'star'], ['vervoer', 'Vervoer', 'plane'],
   ['leveranciers', 'Leveranciers', 'grower'], ['klanten', 'Klanten', 'customer'], ['planten', 'Planten', 'plant'],
 ];
 const pctTxt = v => (v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v * 100).toFixed(1).replace('.', ',')}%`);
@@ -17,6 +19,10 @@ const pctTxt = v => (v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : '±'}$
 // one card: what the part is and, in a few words, how it stands now
 function lineOf(k, s) {
   if (!s) return { a: '', b: '', t: '' };
+  if (k === 'blad') {
+    const v = s.deals.vrij, r = s.vervoer;
+    return { a: v ? `${fNum(v)} dz nog vrij` : 'alles heeft een klant', b: [s.deals.open ? `${fNum(s.deals.open)} ${s.deals.open === 1 ? 'deal' : 'deals'}` : '', r.rood ? `${fNum(r.rood)} in gevaar` : r.oranje ? `${fNum(r.oranje)} let op` : ''].filter(Boolean).join(' · ') || 'alles op schema', t: v ? 'brass' : r.rood ? 'bad' : '' };
+  }
   if (k === 'bestellen') {
     const b = s.bestellen;
     const when = b.besteld ? `besteld ${dShort(String(b.besteld).slice(0, 10))}` : b.vandaag === b.bestellen ? 'vandaag bestellen' : `${b.vandaag > b.bestellen ? 'was' : 'bestellen'} ${dShort(b.bestellen)}`;
@@ -52,24 +58,24 @@ export function sliderHtml(parts, cur, base, s, lineFn) {
 let cur = 'bestellen';
 export async function render(params, query) {
   const pad = params.pad || 'handel';
-  let part = query.get('deel') || (pad === 'relaties' ? query.get('soort') || 'klanten' : pad === 'klanten' ? 'klanten' : 'bestellen');
-  if (!PARTS.some(p => p[0] === part)) part = 'bestellen';
+  let part = query.get('deel') || (pad === 'relaties' ? query.get('soort') || 'klanten' : pad === 'klanten' ? 'klanten' : pad === 'bestellen' ? 'bestellen' : 'blad');
+  if (!PARTS.some(p => p[0] === part)) part = 'blad';
   cur = part;
   const m = query.get('maandag');
-  const body = part === 'bestellen' || part === 'deals' || part === 'kansen' ? bestellen.renderPart(part, query)
+  const body = part === 'blad' ? blad.render(query) : part === 'bestellen' || part === 'deals' || part === 'kansen' ? bestellen.renderPart(part, query)
     : part === 'vervoer' ? vervoer.render(query) : relaties.renderPart(part, query);
   const [s, html] = await Promise.all([api(`/week/handel${m ? `?maandag=${m}` : ''}`).catch(() => null), body]);
   return `<div class="page wk hub">
-    <div class="hub-h"><h1>Bestellen en relaties</h1><p>Bestellen, deals, nieuwe klanten, het vervoer, je leveranciers en klanten onder de loep, en wat de planten kosten.</p></div>
+    <div class="hub-h"><h1>Bestellen en relaties</h1><p>Alles in één blad, en daarnaast bestellen, deals, nieuwe klanten, het vervoer, je leveranciers en klanten onder de loep, en wat de planten kosten.</p></div>
     ${sliderHtml(PARTS, part, 'handel', s, lineOf)}
     <div class="hub-b" id="h-${part}">${html}</div>
   </div>`;
 }
 
-export const actions = { ...bestellen.actions, ...relaties.actions, ...vervoer.actions };
+export const actions = { ...bestellen.actions, ...relaties.actions, ...vervoer.actions, ...blad.actions };
 export function mount(ctx) {
   if (cur === 'bestellen') bestellen.mount(ctx);
   centerSlider();
 }
-export function onChange(e, ctx) { return bestellen.onChange(e, ctx); }
+export function onChange(e, ctx) { return blad.onChange(e, ctx) || bestellen.onChange(e, ctx); }
 export function onInput(e, ctx) { return relaties.onInput(e, ctx); }

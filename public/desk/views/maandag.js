@@ -25,15 +25,13 @@ const ALIAS = { tellen: 'binnen', leggen: 'verdelen', check: 'verdelen', control
 const draft = new Map();                          // counts Jan changed and did not save yet: regel id → { g, u }
 const shipOpen = new Set();                       // shipments that are in, opened again to change a count
 const saveT = new Map();
-// The lock on top of Verdelen, per week: closed (as it starts) a customer whose slip is approved stays as he is; open,
-// Jan changes him like any other and his slip opens again, without being asked each time. A slip that was sent or is
-// in the real Exact never changes. A newly approved slip closes the lock again.
-const slot = new Map();
-let slotSeen = null;
+// The lock on top of Verdelen, kept by the server (the same on every device): closed, nothing in the hand-out moves, not
+// by Jan and not by the desk's own proposal; open, Jan changes everything, and a customer whose slip is approved gets it
+// opened again without being asked. Approving slips closes it. A slip that was sent or is in the real Exact never changes.
 const softOf = d => new Set((d.akkoord || []).filter(k => !d.vastPakbon?.[k]?.hard));
 const hardOf = d => new Set((d.akkoord || []).filter(k => d.vastPakbon?.[k]?.hard));
-const isOpen = d => slot.get(d.maandag) === true;
-const frozen = d => new Set([...hardOf(d), ...(isOpen(d) ? [] : softOf(d))]);
+const isOpen = d => !d.slot?.dicht;
+const frozen = d => (isOpen(d) ? hardOf(d) : new Set([...(d.alleKlanten || []).map(x => x.id), ...d.klanten.map(x => x.klant_id)]));
 const heropenFor = (d, ks) => isOpen(d) && ks.some(k => k && softOf(d).has(k));
 
 const short = n => String(n || '').replace(/ (S\.A\.|B\.V\.|GmbH|Ltd)$/, '');
@@ -197,12 +195,12 @@ function board(d) {
   const ls = lines(d);
   if (!ls.length) return '<p class="empty">Nog niets te verdelen.</p>';
   const allIn = d.partijen.filter(p => p.regels.length).every(p => p.binnen_op);
-  // a slip that is in Exact or whose invoice was sent stays fixed; an approved one too while the lock is closed, and
-  // with the lock open it opens again when Jan changes that customer
-  const vp = d.vastPakbon || {}, open = isOpen(d), soft = softOf(d);
-  const locked = frozen(d), approved = open ? soft : new Set();
+  // the lock closed: nothing moves. Open, a slip that is in Exact or whose invoice was sent stays fixed, and an approved
+  // one opens again when Jan changes that customer
+  const vp = d.vastPakbon || {}, open = isOpen(d), soft = softOf(d), hard = hardOf(d);
+  const locked = { has: k => !open || hard.has(k) }, approved = open ? soft : new Set();
   const lockWhy = k => (vp[k]?.hard === 'exact' ? 'Deze factuur staat al in Exact. Wijzigen kan hier niet meer.' : vp[k]?.hard ? 'Deze factuur is al verstuurd. Wijzigen kan hier niet meer.'
-    : 'De pakbon is akkoord en Verdelen staat op slot. Open het slot bovenaan om hem te wijzigen.');
+    : 'Verdelen staat op slot. Open het slot bovenaan om iets te verplaatsen.');
   const out = new Set(d.eruit.map(x => x.klant_id));
   const plaats = new Map((d.alleKlanten || []).map(k => [k.id, k.plaats]));
   const over = ls.filter(r => r.rest > 0), too = ls.filter(r => r.rest < 0), free = sum(over, r => r.rest);
@@ -237,12 +235,12 @@ function board(d) {
     const jan = k.items.some(i => i.v.door === 'jan');
     // his lines in the order he got them; what he misses comes last; a customer Jan just put in the list has nothing yet
     const li = [...k.items.map(i => chip(i.r, i.v, k, lock)), ...k.mist.map(t => `<li class="cl-m" title="${h(`vroeg ${t.gevraagd}, krijgt ${t.krijgt}`)}">mist <b>${fNum(t.gevraagd - t.krijgt)}</b> ${h(t.product)}</li>`)];
-    const blocks = `<ul class="vk-l">${li.join('') || '<li class="cl-e">Nog niets. Sleep een plant hierheen, of kies Plant toevoegen bij ⋯.</li>'}</ul>`;
+    const blocks = `<ul class="vk-l">${li.join('') || `<li class="cl-e">${lock ? 'Nog niets.' : 'Nog niets. Sleep een plant hierheen, of kies Plant toevoegen bij ⋯.'}</li>`}</ul>`;
     // folded on a phone: what he gets in one or two lines of text
     const gist = [...k.items.map(i => `<span class="nw"><b>${fNum(i.v.dozen)}</b> ${h(`${i.r.product} ${i.r.maat}`)}${tagHtml(tags, i.r.leverancier)}</span>`), ...k.mist.map(t => `<span class="nw t-wait">mist <b>${fNum(t.gevraagd - t.krijgt)}</b> ${h(t.product)}</span>`)].join(' · ') || '<span class="muted">nog niets</span>';
     const fold = !rowOpen.has(k.klant_id);
     const tot = `<span class="vr-t1"><b>${fNum(n)}</b> ${n === 1 ? 'doos' : 'dozen'}${asked !== n ? `, <span class="${n < asked ? 't-wait' : ''}">${asked ? `vroeg ${fNum(asked)}` : 'niet besteld'}</span>` : ''}</span>`;
-    const state = lock ? (vp[k.klant_id]?.hard ? `<span class="t-ok">${vp[k.klant_id].hard === 'exact' ? 'in Exact' : 'factuur verstuurd'}</span>` : `<span class="t-ok vr-ak" title="${h(lockWhy(k.klant_id))}">${icon('lock')}pakbon akkoord</span>`)
+    const state = lock ? (vp[k.klant_id]?.hard ? `<span class="t-ok">${vp[k.klant_id].hard === 'exact' ? 'in Exact' : 'factuur verstuurd'}</span>` : soft.has(k.klant_id) ? `<span class="t-ok vr-ak" title="${h(lockWhy(k.klant_id))}">${icon('lock')}pakbon akkoord</span>` : jan ? '<span class="vr-j">aangepast</span>' : '')
       : approved.has(k.klant_id) ? '<span class="t-ok" title="Het slot is open: wijzig je hier iets, dan gaat de pakbon weer open.">pakbon akkoord</span>' : jan ? '<span class="vr-j">aangepast</span>' : '';
     const sub = [plaats.get(k.klant_id) ? h(plaats.get(k.klant_id)) : '', tot, state].filter(Boolean).join(' · ');
     const acts = lock ? '' : `${k.items.length ? `<button type="button" data-act="order" data-k="${k.klant_id}">Bestelling verplaatsen…</button>` : ''}<button type="button" data-act="plant-erbij" data-k="${k.klant_id}">Plant toevoegen…</button>${jan && !approved.has(k.klant_id) ? `<button type="button" data-act="reset" data-k="${k.klant_id}">Terug naar het voorstel</button>` : ''}${approved.has(k.klant_id) ? `<a href="#/pakbon/${k.klant_id}?maandag=${d.maandag}">Pakbon bekijken</a>` : ''}${k.items.length ? `<button type="button" class="danger" data-act="eruit" data-k="${k.klant_id}" data-n="${h(k.klant)}">Eruit deze week</button>` : extra.has(k.klant_id) && !k.mist.length ? `<button type="button" class="danger" data-act="klant-weg" data-k="${k.klant_id}">Uit de lijst</button>` : ''}`;
@@ -260,6 +258,8 @@ function board(d) {
   const sug = new Map((d.over || []).map(o => [o.regel_id, o.suggesties || []]));
   const freeLine = r => {
     const s = (sug.get(r.id) || []).find(x => !locked.has(x.klant_id)), what = `${r.product} ${r.maat}`;
+    if (!open) return `<li class="cl is-free is-shut"><span class="grip" aria-hidden="true"></span><span class="cl-b"><b class="cl-n">${fNum(r.rest)}</b><span class="cl-p">${h(r.product)} <span class="nw">${h(r.maat)}</span></span></span>
+      <small class="cl-s">${tagHtml(tags, r.leverancier)}${h(short(r.leverancier))} · ${h(r.nummer)}${r.door ? ' · door jou toegevoegd' : ''}</small></li>`;
     return `<li class="cl is-free" data-chip data-r="${r.id}" data-k="" data-n="${r.rest}" data-what="${h(what)}">
       <span class="grip" aria-hidden="true">${icon('grip')}</span><button type="button" class="cl-b" data-act="mv" data-r="${r.id}" data-k="" data-n="${r.rest}" data-what="${h(what)}" title="Kies zelf naar wie en hoeveel"><b class="cl-n">${fNum(r.rest)}</b><span class="cl-p">${h(r.product)} <span class="nw">${h(r.maat)}</span></span></button>
       <small class="cl-s">${tagHtml(tags, r.leverancier)}${h(short(r.leverancier))} · ${h(r.nummer)}${r.door ? ' · door jou toegevoegd' : ''}</small>
@@ -268,29 +268,31 @@ function board(d) {
   };
   const rows = [...ks.values()].sort((a, b) => a.klant.localeCompare(b.klant, 'nl'));
   const loods = `<details class="loods" id="loods" data-drop="loods"${opened.has('loods') ? ' open' : ''}>
-      <summary><span class="ld-i">${icon('stock')}</span><b>Vrij in de loods</b><span class="ld-n${free ? ' t-wait' : ''}">${fNum(free)} ${free === 1 ? 'doos' : 'dozen'}</span><small>${free ? 'klap uit om te zien wat er staat · ' : ''}sleep een regel hierheen om hem vrij te houden</small><span class="ld-c" aria-hidden="true">${icon('back')}</span></summary>
+      <summary><span class="ld-i">${icon('stock')}</span><b>Vrij in de loods</b><span class="ld-n${free ? ' t-wait' : ''}">${fNum(free)} ${free === 1 ? 'doos' : 'dozen'}</span><small>${free ? 'klap uit om te zien wat er staat' : ''}${open ? `${free ? ' · ' : ''}sleep een regel hierheen om hem vrij te houden` : ''}</small><span class="ld-c" aria-hidden="true">${icon('back')}</span></summary>
       ${free ? `<ul class="ld-l">${over.map(freeLine).join('')}</ul>` : '<p class="small muted ld-e">Niets vrij: elke doos heeft een klant.</p>'}
     </details>`;
-  // on top: the arrows (back and again, the steps Jan took here) and, once slips are approved, the lock
-  const stp = d.stappen || {}, back = stp.terug, again = stp.vooruit;
-  const tools = `<div class="vd-top">
+  // on top: the arrows (back and again, the steps Jan took here) and the lock
+  const stp = d.stappen || {}, back = open && stp.terug, again = open && stp.vooruit, shutT = 'Verdelen staat op slot.';
+  const tools = `<div class="vd-top${open ? '' : ' is-shut'}">
       <span class="vd-hist" role="group" aria-label="Je stappen in Verdelen">
-        <button type="button" class="vd-ic" data-act="terug"${back ? '' : ' disabled'} title="${h(back ? `Terug: ${back.wat} (${dayTime(back.op)}). Sneltoets Ctrl+Z.` : 'Nog niets om terug te zetten.')}" aria-label="${h(back ? `Stap terug: ${back.wat}` : 'Stap terug')}">${icon('undo')}</button>
-        <button type="button" class="vd-ic" data-act="vooruit"${again ? '' : ' disabled'} title="${h(again ? `Opnieuw: ${again.wat}. Sneltoets Ctrl+Shift+Z.` : 'Niets om opnieuw te doen.')}" aria-label="${h(again ? `Opnieuw: ${again.wat}` : 'Opnieuw')}">${icon('redo')}</button>
+        <button type="button" class="vd-ic" data-act="terug"${back ? '' : ' disabled'} title="${h(back ? `Terug: ${back.wat} (${dayTime(back.op)}). Sneltoets Ctrl+Z.` : open ? 'Nog niets om terug te zetten.' : shutT)}" aria-label="${h(back ? `Stap terug: ${back.wat}` : 'Stap terug')}">${icon('undo')}</button>
+        <button type="button" class="vd-ic" data-act="vooruit"${again ? '' : ' disabled'} title="${h(again ? `Opnieuw: ${again.wat}. Sneltoets Ctrl+Shift+Z.` : open ? 'Niets om opnieuw te doen.' : shutT)}" aria-label="${h(again ? `Opnieuw: ${again.wat}` : 'Opnieuw')}">${icon('redo')}</button>
       </span>
-      ${soft.size ? `<button type="button" class="vd-slot${open ? ' is-open' : ''}" data-act="slot" aria-pressed="${open}" title="${open ? 'Op slot doen: pakbonnen die akkoord zijn, blijven dan zoals ze zijn.' : 'Openen: dan wijzig je ook klanten met een pakbon die akkoord is, zonder dat de desk het telkens vraagt.'}">${icon(open ? 'unlock' : 'lock')}<b>${open ? 'Open' : 'Op slot'}</b></button>
-      <span class="vd-slot-t small muted">${open ? 'Wijzig je een klant met een pakbon die akkoord is, dan gaat die pakbon weer open. Maak hem daarna opnieuw bij stap 4.'
-        : `${fNum(soft.size)} ${soft.size === 1 ? 'pakbon is akkoord en blijft zoals hij is' : 'pakbonnen zijn akkoord en blijven zoals ze zijn'}. Open het slot om ${soft.size === 1 ? 'hem' : 'ze'} toch te wijzigen.`}</span>` : ''}
+      <button type="button" class="vd-slot${open ? ' is-open' : ''}" data-act="slot" aria-label="Verdelen op slot" aria-pressed="${!open}" title="${open ? 'Op slot doen: dan verandert er niets meer in Verdelen.' : 'Openen: dan kun je weer verplaatsen.'}">${icon(open ? 'unlock' : 'lock')}<b>${open ? 'Open' : 'Op slot'}</b></button>
+      <span class="vd-slot-t small muted">${!open ? 'Niets in Verdelen verandert, ook niet door het voorstel van de desk. Klik op het slot om weer te verplaatsen.'
+        : soft.size ? 'Wijzig je een klant met een pakbon die akkoord is, dan gaat die pakbon weer open. Maak hem daarna opnieuw bij stap 4.'
+          : 'Alles is te verplaatsen. Doe het op slot als de verdeling klaar is; na akkoord bij stap 4 gaat het vanzelf op slot.'}</span>
     </div>`;
   return `${tools}<div class="nz ${head[0]}">${icon(head[1])}<div><p><b>${h(head[2])}</b></p>${allIn ? '' : '<p class="nz-sub">Nog niet alles is binnen: dit is volgens de papieren, tot alle zendingen zijn afgevinkt.</p>'}</div></div>
-    <div class="vd-bar"><p class="small muted"><span class="vd-g">${icon('grip')}</span><span class="vd-h1">Pas een aantal meteen aan met − en +, of typ het. Sleep een plant naar een andere klant of naar de loods en kies hoeveel; hij komt achteraan. Klik op de naam van een klant voor zijn hele bestelling.</span><span class="vd-h2">Tik op een klant voor zijn regels: − en + voor het aantal, sleep aan ${icon('grip')} naar een andere klant of de loods en kies hoeveel, of tik op de plant om hem te verplaatsen.</span></p>
-      <span class="vd-a"><button type="button" class="btn btn-sm btn-line" data-act="plant-erbij">${icon('plus')}Plant toevoegen</button><button type="button" class="btn btn-sm btn-line" data-act="print">${icon('file')}Lijst printen voor de hal</button>${anyJan ? '<button type="button" class="btn btn-sm btn-ghost" data-act="reset-all">Alles terug naar het voorstel</button>' : ''}</span></div>
+    <div class="vd-bar">${!open ? `<p class="small muted"><span class="vd-g">${icon('lock')}</span>Verdelen staat op slot: hieronder zie je de verdeling zoals hij is.</p>
+      <span class="vd-a"><button type="button" class="btn btn-sm btn-line" data-act="print">${icon('file')}Lijst printen voor de hal</button></span>` : `<p class="small muted"><span class="vd-g">${icon('grip')}</span><span class="vd-h1">Pas een aantal meteen aan met − en +, of typ het. Sleep een plant naar een andere klant of naar de loods en kies hoeveel; hij komt achteraan. Klik op de naam van een klant voor zijn hele bestelling.</span><span class="vd-h2">Tik op een klant voor zijn regels: − en + voor het aantal, sleep aan ${icon('grip')} naar een andere klant of de loods en kies hoeveel, of tik op de plant om hem te verplaatsen.</span></p>
+      <span class="vd-a"><button type="button" class="btn btn-sm btn-line" data-act="plant-erbij">${icon('plus')}Plant toevoegen</button><button type="button" class="btn btn-sm btn-line" data-act="print">${icon('file')}Lijst printen voor de hal</button>${anyJan ? '<button type="button" class="btn btn-sm btn-ghost" data-act="reset-all">Alles terug naar het voorstel</button>' : ''}</span>`}</div>
     ${tags.size ? `<p class="vd-leg">${[...tags].map(([n, t]) => { const xs = ls.filter(r => r.leverancier === n), nr = [...new Set(xs.map(r => r.nummer))]; return `<span><i class="sp sp${t.kleur}">${h(t.tag)}</i>${h(t.naam)} <small>${h(nr.join(', '))} ${h(regioName(d, xs[0].regio))} · ${fNum(sum(xs, x => x.avail))} dozen</small></span>`; }).join('')}</p>` : ''}
     <div class="vt">${rows.map(row).join('')}
-      <div class="vr vr-new" data-drop="ander"><button type="button" class="vr-add" data-act="klant-erbij">${icon('plus')}<b>Klant toevoegen</b></button><small>of sleep een plant hierheen voor een klant die er nog niet staat</small></div></div>
+      ${open ? `<div class="vr vr-new" data-drop="ander"><button type="button" class="vr-add" data-act="klant-erbij">${icon('plus')}<b>Klant toevoegen</b></button><small>of sleep een plant hierheen voor een klant die er nog niet staat</small></div>` : ''}</div>
     ${loods}
     ${d.eruit.length ? `<div class="outk"><h3 class="h3s">Eruit deze week</h3>${d.eruit.map(x => `<div class="outk-i"><span><b>${h(x.klant)}</b> <small>vroeg ${fNum(x.gevraagd)} dozen</small></span>
-      <button type="button" class="btn btn-sm btn-line" data-act="reset" data-k="${x.klant_id}">Terugzetten</button></div>`).join('')}</div>` : ''}
+      ${open ? `<button type="button" class="btn btn-sm btn-line" data-act="reset" data-k="${x.klant_id}">Terugzetten</button>` : ''}</div>`).join('')}</div>` : ''}
     <div class="ok-row">${d.nagekeken ? `<span class="chip ok">${icon('check')}Nagekeken ${h(dayTime(d.nagekeken_op))}</span><button type="button" class="lnk small" data-act="nagekeken" data-terug="1">Weer openzetten</button>`
       : `<button type="button" class="btn btn-leaf" data-act="nagekeken"${too.length || !allIn ? ' disabled' : ''}>${icon('check')}Klopt, naar de pakbonnen</button>
         <span class="small muted">${too.length ? 'Eerst wat te veel verdeeld is aanpassen.' : allIn ? 'Daarna maak je de pakbonnen en facturen.' : 'Kan als alle zendingen binnen zijn.'}</span>`}</div>`;
@@ -458,10 +460,6 @@ export async function render(params, query) {
   const s = await api(`/week/pakbonnen?maandag=${d.maandag}`).catch(() => null);
   if (draftWeek !== d.maandag) { draft.clear(); shipOpen.clear(); draftWeek = d.maandag; }
   last = d; slipsOf = s;
-  // a slip approved since the last look closes the lock again
-  const nAk = (d.akkoord || []).length;
-  if (slotSeen?.maandag === d.maandag && nAk > slotSeen.n) slot.delete(d.maandag);
-  slotSeen = { maandag: d.maandag, n: nAk };
   const st = state(d, s);
   const up = STEPS.find(([k]) => !st[k])?.[0] || null;
   const want = query.get('deel');
@@ -515,7 +513,7 @@ async function stepGo(dir, { stap = null, focus = false } = {}) {
   const d = last;
   let nudge = false;
   try {
-    const r = await api(`/week/weken/${d.maandag}/${dir}`, { method: 'POST', body: { heropen: isOpen(d), ...(stap ? { stap } : {}) } });
+    const r = await api(`/week/weken/${d.maandag}/${dir}`, { method: 'POST', body: stap ? { stap } : {} });
     const again = r.heropend?.length ? ` De pakbon van ${r.heropend.map(x => x.klant).join(' en ')} staat weer open: maak ${r.heropend.length === 1 ? 'hem' : 'ze'} opnieuw bij stap 4.` : '';
     toast(`${dir === 'terug' ? 'Teruggezet' : 'Opnieuw gedaan'}: ${r.wat}.${again}`);
   } catch (x) {
@@ -529,8 +527,7 @@ async function stepGo(dir, { stap = null, focus = false } = {}) {
 }
 // customers whose slip changes: in the lists only when the lock allows it, and then marked
 const reopenNote = d => (isOpen(d) && softOf(d).size
-  ? '<p class="small faint" style="margin-top:8px">Het slot is open: kies je een klant waarvan de pakbon akkoord is, dan gaat die pakbon weer open. Maak hem daarna opnieuw bij stap 4; het factuurnummer blijft.</p>'
-  : softOf(d).size ? '<p class="small faint" style="margin-top:8px">Klanten met een pakbon die akkoord is, staan er niet bij: Verdelen staat op slot.</p>' : '');
+  ? '<p class="small faint" style="margin-top:8px">Kies je een klant waarvan de pakbon akkoord is, dan gaat die pakbon weer open. Maak hem daarna opnieuw bij stap 4; het factuurnummer blijft.</p>' : '');
 const optName = (d, x) => `${h(x.naam)}${x.plaats ? ` · ${h(x.plaats)}` : ''}${d.vastPakbon?.[x.id] ? ' · pakbon akkoord' : ''}`;
 const demoNote = (n, demo) => (demo ? `<p class="small muted">${n === 1 ? 'De factuur staat' : 'Ze staan'} ook in het demo-Exact; de desk haalt ${n === 1 ? 'hem' : 'ze'} daar weer uit. Zet ${n === 1 ? 'hem' : 'ze'} na stap 4 opnieuw in Exact (stap 5).</p>` : '');
 function moveDialog({ r, van, n, what }) {
@@ -937,7 +934,7 @@ export const actions = {
     el.disabled = true;
     await api(`/week/partijen/${id}/binnen`, { method: 'POST', body: { binnen: true, regels } }).catch(x => { el.disabled = false; throw x; });
     regels.forEach(x => draft.delete(x.id));
-    toast(`${short(p.leverancier)} is binnen${regels.length ? `, ${regels.length} ${regels.length === 1 ? 'regel' : 'regels'} anders geteld` : ''}. Op het Overzicht staat hij op groen.`);
+    toast(`${short(p.leverancier)} is binnen${regels.length ? `, ${regels.length} ${regels.length === 1 ? 'regel' : 'regels'} anders geteld` : ''}. Op het Overzicht staat hij op groen.${regels.length && !isOpen(last) ? ' Verdelen staat op slot: de verdeling verandert niet mee.' : ''}`);
     ctx.refresh();
   },
   'alles-binnen': async (el, ctx) => {
@@ -985,11 +982,15 @@ export const actions = {
     body: '<p>Wat je deze week hebt versleept en aangepast, gaat terug naar het voorstel van de desk: wat elke klant vroeg, met de dozen die er zijn. Klanten met een pakbon die al akkoord is, blijven zoals ze zijn.</p><p class="small muted">Spijt? Met de pijl ← bovenaan zet je het weer terug.</p>',
     onOk: async () => { const out = await api(`/week/weken/${last.maandag}/voorstel`, { method: 'POST', body: {} }); opened.add('verdelen'); toast('Alles staat weer zoals de desk het voorstelde.', undoOf(out)); ctx.refresh(); },
   }),
-  // the lock on top of Verdelen: open, approved slips change (and open again) without being asked each time
-  slot: (el, ctx) => {
-    if (isOpen(last)) slot.delete(last.maandag); else slot.set(last.maandag, true);
+  // the lock on top of Verdelen: closed, nothing moves; open, everything (approved slips open again when changed)
+  slot: async (el, ctx) => {
+    const dicht = isOpen(last);
+    el.disabled = true;
+    await api(`/week/weken/${last.maandag}/slot`, { method: 'POST', body: { dicht } });
+    toast(dicht ? 'Verdelen staat op slot: er verandert niets meer.' : 'Verdelen is open: je kunt weer verplaatsen.');
     opened.add('verdelen');
-    return ctx.refresh().then(() => document.querySelector('#mon-verdelen [data-act="slot"]')?.focus({ preventScroll: true }));
+    await ctx.refresh();
+    document.querySelector('#mon-verdelen [data-act="slot"]')?.focus({ preventScroll: true });
   },
   // the arrows: a step back, and again
   terug: () => stepGo('terug', { focus: true }),
