@@ -5,20 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <title>Campo International</title>
-<meta name="description" content="Campo International (Nootdorp, the Netherlands) imports Dracaena, Yucca and Cordyline cuttings and canes from Costa Rica and Guatemala every week, for nurseries and wholesalers across Europe.">
+<meta name="description" content="Campo International, Nootdorp (the Netherlands): import and wholesale of cuttings and canes for nurseries and wholesalers. Price list on request.">
 <meta name="theme-color" content="#10291e">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Campo International">
-<meta property="og:title" content="Campo International · Cuttings and canes, every week from Central America">
-<meta property="og:description" content="Dracaena, Yucca and Cordyline cuttings and canes from Costa Rica and Guatemala, every Monday in Nootdorp. Request this week’s price list.">
+<meta property="og:title" content="Campo International · Cuttings and canes for nurseries and the trade">
+<meta property="og:description" content="Import and wholesale in Nootdorp, every week. Range and prices for professional buyers, on request.">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"WholesaleStore","name":"Campo International B.V.","description":"Import and wholesale of Dracaena, Yucca and Cordyline cuttings and canes from Costa Rica and Guatemala.","address":{"@type":"PostalAddress","streetAddress":"Stoomweg 10","postalCode":"2631 RR","addressLocality":"Nootdorp","addressCountry":"NL"},"telephone":"+31104337640","email":"info@campointernational.nl","vatID":"NL007654194B01","identifier":{"@type":"PropertyValue","propertyID":"KvK","value":"27226650"},"areaServed":"Europe","knowsLanguage":["nl","en","de","fr","es","it","pl"]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WholesaleStore","name":"Campo International B.V.","description":"Import and wholesale of cuttings and canes for nurseries and wholesalers.","address":{"@type":"PostalAddress","streetAddress":"Stoomweg 10","postalCode":"2631 RR","addressLocality":"Nootdorp","addressCountry":"NL"},"telephone":"+31104337640","email":"info@campointernational.nl","vatID":"NL007654194B01","identifier":{"@type":"PropertyValue","propertyID":"KvK","value":"27226650"},"areaServed":"Europe","knowsLanguage":["nl","en","de","fr","es","it","pl"]}</script>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <script>
 /* The picture on the right of the front page changes with every visit: the globe and three photographs,
-   in turn. ?beeld=kiem, wereldbol or dauw shows one on purpose (the tulip is out: Campo trades canes and cuttings). */
+   in turn. ?beeld=kiem, wereldbol or dauw shows one on purpose . */
 (function () {
   var L = ['kiem', 'wereldbol', 'dauw'], i, m = /[?&]beeld=([a-z]+)/.exec(location.search);
   try {
@@ -486,11 +486,9 @@ p,dl,dd{margin:0}
 <body>
 <div id="app">
 <main class="wrap" style="padding:48px 0">
-<h1>Campo International: stekken en stammen, elke week uit Midden-Amerika</h1>
-<p>Campo International is een importeur en groothandel in Nootdorp. Wij kopen stekken en stammen van Dracaena, Yucca en Cordyline rechtstreeks bij kwekerijen in Costa Rica en Guatemala, en leveren ze elke week aan kwekerijen en groothandels in heel Europa.</p>
-<p lang="en">Campo International imports Dracaena, Yucca and Cordyline cuttings and canes from Costa Rica and Guatemala every week, for nurseries and wholesalers across Europe.</p>
-<h2>Assortiment</h2>
-<ul><li>Hockeystick (Dracaena fragrans), 30 tot 90 cm</li><li>Dracaena stam (Dracaena fragrans), 90 tot 150 cm</li><li>Yucca stam (Yucca elephantipes), 60 tot 120 cm</li><li>Marginata stam (Dracaena marginata)</li><li>Marginata kopstek (Dracaena marginata)</li><li>Cordyline kopstek (Cordyline fruticosa)</li></ul>
+<h1>Campo International: stekken en stammen voor kwekerijen en vakhandel</h1>
+<p>Campo International is een importeur en groothandel in Nootdorp. Wij leveren elke week stekken en stammen aan kwekerijen en groothandels in heel Europa. Ons assortiment en onze prijzen sturen wij op aanvraag.</p>
+<p lang="en">Campo International, Nootdorp: import and wholesale of cuttings and canes for nurseries and wholesalers. Price list on request.</p>
 <h2>Contact</h2>
 <p>Campo International B.V., Stoomweg 10, 2631 RR Nootdorp. Telefoon <a href="tel:+31104337640">+31 (0)10 433 7640</a>, e-mail <a href="mailto:info@campointernational.nl">info@campointernational.nl</a>. KvK 27226650.</p>
 </main>
@@ -1148,7 +1146,6 @@ const BOT = (() => {
     cycl: '#c83c7a', cyclLight: '#e486ae',
     kala: ['#ee6a3a', '#f28a49', '#e3592e', '#f4a157'],
     rose: '#b52a40', roseDark: '#86182c', roseLight: '#d24d61',
-    cord: '#8e2a45', cordD: '#5e1f37', cordL: '#b8465e', cordV: '#d98a9a', margE: '#a3344a',
     pot: '#dbe1d5', potShade: '#c6cebf', potRim: '#e9ede5', soil: '#6a5848', tie: '#d9cdb5',
   };
   const n = v => (Math.round(v * 10) / 10).toString();
@@ -1299,44 +1296,6 @@ const BOT = (() => {
     return out.join('');
   }
 
-  /* ---------- canes and cuttings ---------- */
-  /* a cane along a path: bark with leaf scars as rings, a pale cut at the top */
-  function cane(pts, w, seed, o = {}) {
-    const R = rng(seed + 31), path = along(pts, 40), bark = o.green ? '#6f7f4e' : o.rough ? '#8c7356' : '#93744f', dark = o.green ? '#56653a' : '#6f573c';
-    let s = `<path d="${smooth(pts)}" fill="none" stroke="${bark}" stroke-width="${n(w)}" stroke-linecap="butt"/>`;
-    s += `<path d="${smooth(pts)}" fill="none" stroke="${dark}" stroke-width="${n(w * 0.32)}" stroke-linecap="butt" opacity=".35" transform="translate(${n(w * 0.28)} 0)"/>`;
-    const step = o.rough ? 3 : 5;
-    for (let i = 4; i < path.length - 2; i += step) {
-      const p = path[i], d = dirAt(path, i) + 90, a = at(p[0], p[1], d, w * 0.5, 0), b = at(p[0], p[1], d, -w * 0.5, 0);
-      const k = (R() - 0.5) * (o.rough ? 2.2 : 1.2);
-      s += `<path d="M${pt(a)}Q${n(p[0] + k)} ${n(p[1] + 1.1)} ${pt(b)}" fill="none" stroke="${dark}" stroke-width="${o.rough ? '.9' : '.6'}" opacity=".7"/>`;
-    }
-    const t = pts[0], d0 = dirAt(path, 0);
-    return s + `<ellipse cx="${n(t[0])}" cy="${n(t[1])}" rx="${n(w / 2)}" ry="${n(w * 0.2)}" transform="rotate(${n(d0 - 90)} ${n(t[0])} ${n(t[1])})" fill="#e9dcc0" stroke="${dark}" stroke-width=".5"/>`;
-  }
-  const shoot = (x, y, a, L, W, fill) => leaf(x, y, a, L, W, { fill, bend: a < -90 ? -0.15 : 0.15 });
-  /* a Yucca rosette: stiff, narrow, pointed leaves all round */
-  function rosette(x, y, nLeaves, L, W, seed) {
-    const R = rng(seed); let s = '';
-    for (let i = 0; i < nLeaves; i++) {
-      const a = -180 + 8 + (164 * i) / (nLeaves - 1) + (R() - 0.5) * 6, l = L * (0.62 + 0.38 * Math.sin(Math.PI * i / (nLeaves - 1))) * (0.9 + R() * 0.15);
-      s += leaf(x, y, a, l, W, { fill: i % 3 ? C.leaf : C.deep, vein: false, bend: (a < -90 ? -1 : 1) * 0.05 });
-    }
-    return s;
-  }
-  /* a Marginata tuft: many thin leaves, green with a red edge */
-  function tuft(x, y, nLeaves, L, W, seed) {
-    const R = rng(seed); let s = '';
-    for (let i = 0; i < nLeaves; i++) {
-      const a = -172 + (164 * i) / (nLeaves - 1) + (R() - 0.5) * 8, l = L * (0.55 + 0.45 * Math.sin(Math.PI * i / (nLeaves - 1))) * (0.85 + R() * 0.2);
-      s += leaf(x, y, a, l, W + 0.5, { fill: C.margE, vein: false, bend: (a < -90 ? -1 : 1) * 0.12 });
-      s += leaf(x, y, a, l * 0.96, W, { fill: i % 2 ? C.leaf : C.deep, vein: false, bend: (a < -90 ? -1 : 1) * 0.12 });
-    }
-    return s;
-  }
-  /* the band round a bundle */
-  const tie = (cx, y, w) => `<rect x="${n(cx - w / 2)}" y="${n(y)}" width="${n(w)}" height="5" rx="1.5" fill="${C.tie}"/><rect x="${n(cx - w / 2)}" y="${n(y + 3.6)}" width="${n(w)}" height="1.4" fill="#c4b79c"/>`;
-
   /* ---------- one study per plant, in a 120 x 120 box ---------- */
   const PLANT = {
     phal: () => {
@@ -1394,63 +1353,6 @@ const BOT = (() => {
         o += `<path d="M${pt(base)}L${pt(at(base[0], base[1], dir, Lb * 0.94, 0))}" stroke="${C.pale}" stroke-width=".9" stroke-linecap="round"/>`;
       });
       return o + pot(60, 86, 40, 26);
-    },
-    /* ---------- Jan's own trade: canes and cuttings from Costa Rica and Guatemala ---------- */
-    hs: () => {
-      // hockey sticks: Dracaena canes with the bent foot, bundled, with fresh shoots at the top
-      let o = '';
-      [[44, 30, -1], [60, 22, 1], [76, 34, -1]].forEach(([x, top, s], i) => {
-        o += cane([[x, top], [x, 92], [x + s * 4, 101], [x + s * 13, 104]], 7.2, i);
-        o += shoot(x, top + 6, -90 - s * 30, 13, 3.4, C.leaf) + shoot(x, top + 4, -90 + s * 22, 15, 3.6, C.deep) + shoot(x, top + 2, -92, 12, 3, C.mid);
-      });
-      return o + tie(60, 70, 44);
-    },
-    ds: () => {
-      // tall canes of different heights, cut straight, shoots in the top
-      let o = '';
-      [[40, 38, 8], [54, 16, 9], [68, 26, 8.5], [82, 44, 8]].forEach(([x, top, w], i) => {
-        o += cane([[x, top], [x, 106]], w, i + 2);
-        o += shoot(x, top + 5, -122, 13, 3.4, C.leaf) + shoot(x, top + 4, -64, 14, 3.4, C.deep) + shoot(x, top + 2, -92, 11, 2.8, C.mid);
-      });
-      return o + tie(61, 82, 56);
-    },
-    yu: () => {
-      // thick Yucca canes with a spiky rosette on top
-      let o = '';
-      [[42, 46, 13], [72, 30, 15]].forEach(([x, top, w], i) => {
-        o += cane([[x, top], [x + (i ? 1 : -1), 106]], w, i + 5, { rough: true });
-        o += rosette(x, top + 3, 15, 27, 2.6, i ? 3 : 9);
-      });
-      return o;
-    },
-    ms: () => {
-      // slim Marginata canes that bend a little, each with a tuft of thin red-edged leaves
-      let o = '';
-      [[42, 42, -4], [58, 32, 3], [76, 44, 6]].forEach(([x, top, b], i) => {
-        o += cane([[x, 106], [x + b * 0.3, 70], [x + b, top + 4]], 4.4, i + 7);
-        o += tuft(x + b, top + 4, 15, 22, 1.6, i + 11);
-      });
-      return o + tie(58, 86, 44);
-    },
-    mk: () => {
-      // top cuttings: a short stem with a full tuft, three side by side
-      let o = '';
-      [[40, 66], [60, 58], [80, 66]].forEach(([x, y], i) => {
-        o += cane([[x, y], [x, 100]], 4, i + 13);
-        o += tuft(x, y, 17, 25, 1.7, i + 17);
-      });
-      return o;
-    },
-    ck: () => {
-      // Cordyline top cuttings: broad leaves in deep red and plum
-      let o = '';
-      [[44, 70, -1], [72, 64, 1]].forEach(([x, y, s], i) => {
-        o += cane([[x, y], [x, 102]], 4.6, i + 21, { green: true });
-        [[-168, 26, C.cordD], [-12, 26, C.cordD], [-145, 31, C.cord], [-35, 31, C.cord], [-122, 33, C.cordL], [-58, 33, C.cordL], [-100, 30, C.cord], [-80, 31, C.cordD]].forEach(([a, L, f]) => {
-          o += leaf(x, y, a + s * 3, L, L * 0.15, { fill: f, bend: (a < -90 ? -1 : 1) * 0.28, veinColor: C.cordV, vw: 0.6 });
-        });
-      });
-      return o;
     },
     rose: () => {
       let o = stem([[52, 112], [48, 70], [44, 40]], 1.6) + stem([[58, 112], [60, 70], [64, 30]], 1.6) + stem([[64, 112], [72, 72], [80, 44]], 1.6);
@@ -1532,7 +1434,7 @@ const TX = {
     it: '<b>Prototipo.</b> Le pagine clienti usano dati di esempio con nomi inventati. Nulla di ciò che scrivete lascia questa pagina.',
     pl: '<b>Prototyp.</b> Strony klientów działają na przykładowych danych z wymyślonymi nazwami. Nic, co wpiszesz, nie opuszcza tej strony.',
   },
-  navRange: { en: 'Range', nl: 'Assortiment', de: 'Sortiment', fr: 'Gamme', es: 'Surtido', it: 'Assortimento', pl: 'Asortyment' },
+  navRange: { en: 'Price list', nl: 'Prijslijst', de: 'Preisliste', fr: 'Liste de prix', es: 'Precios', it: 'Listino', pl: 'Cennik' },
   navGrowers: { en: 'For suppliers', nl: 'Voor leveranciers', de: 'Für Lieferanten', fr: 'Fournisseurs', es: 'Proveedores', it: 'Fornitori', pl: 'Dla dostawców' },
   navContact: { en: 'Contact', nl: 'Contact', de: 'Kontakt', fr: 'Contact', es: 'Contacto', it: 'Contatti', pl: 'Kontakt' },
   track: { en: 'Track an order', nl: 'Bestelling volgen', de: 'Bestellung verfolgen', fr: 'Suivre une commande', es: 'Seguir un pedido', it: 'Segui un ordine', pl: 'Śledź zamówienie' },
@@ -1542,52 +1444,49 @@ const TX = {
 
   since: { en: 'Nootdorp · since 1982', nl: 'Nootdorp · sinds 1982', de: 'Nootdorp · seit 1982', fr: 'Nootdorp · depuis 1982', es: 'Nootdorp · desde 1982', it: 'Nootdorp · dal 1982', pl: 'Nootdorp · od 1982' },
   h1a: { en: 'Cuttings and canes,', nl: 'Stekken en stammen,', de: 'Stecklinge und Stämme,', fr: 'Boutures et cannes,', es: 'Esquejes y cañas,', it: 'Talee e canne,', pl: 'Sadzonki i pnie,' },
-  h1b: { en: 'every week from Central America.', nl: 'elke week uit Midden-Amerika.', de: 'jede Woche aus Mittelamerika.', fr: 'chaque semaine d’Amérique centrale.', es: 'cada semana desde Centroamérica.', it: 'ogni settimana dall’America centrale.', pl: 'co tydzień z Ameryki Środkowej.' },
+  h1b: { en: 'for nurseries and the trade.', nl: 'voor kwekerijen en vakhandel.', de: 'für Gärtnereien und Fachhandel.', fr: 'pour pépinières et professionnels.', es: 'para viveros y profesionales.', it: 'per vivai e professionisti.', pl: 'dla szkółek i handlu.' },
   lede: {
-    en: 'Campo International is an importer and wholesaler in Nootdorp. We buy cuttings and canes of Dracaena, Yucca and Cordyline directly from nurseries in Costa Rica and Guatemala, and deliver them every week to nurseries and wholesalers across Europe.',
-    nl: 'Campo International is een importeur en groothandel in Nootdorp. Wij kopen stekken en stammen van Dracaena, Yucca en Cordyline rechtstreeks bij kwekerijen in Costa Rica en Guatemala, en leveren ze elke week aan kwekerijen en groothandels in heel Europa.',
-    de: 'Campo International ist Importeur und Großhändler in Nootdorp. Wir kaufen Stecklinge und Stämme von Dracaena, Yucca und Cordyline direkt bei Gärtnereien in Costa Rica und Guatemala und liefern sie jede Woche an Gärtnereien und Großhändler in ganz Europa.',
-    fr: 'Campo International est importateur et grossiste à Nootdorp. Nous achetons des boutures et des cannes de Dracaena, Yucca et Cordyline directement auprès de pépinières au Costa Rica et au Guatemala, et les livrons chaque semaine aux producteurs et grossistes de toute l’Europe.',
-    es: 'Campo International es importador y mayorista en Nootdorp. Compramos esquejes y cañas de Dracaena, Yucca y Cordyline directamente a viveros de Costa Rica y Guatemala, y los entregamos cada semana a viveros y mayoristas de toda Europa.',
-    it: 'Campo International è importatore e grossista a Nootdorp. Acquistiamo talee e canne di Dracaena, Yucca e Cordyline direttamente da vivai in Costa Rica e Guatemala, e le consegniamo ogni settimana a vivai e grossisti in tutta Europa.',
-    pl: 'Campo International to importer i hurtownia z Nootdorp. Kupujemy sadzonki i pnie dracen, juk i kordylin bezpośrednio od szkółek w Kostaryce i Gwatemali i co tydzień dostarczamy je szkółkom i hurtowniom w całej Europie.',
+    en: 'Campo International is an importer and wholesaler in Nootdorp. Every week we supply cuttings and canes to nurseries and wholesalers across Europe. Our range and prices are available on request.',
+    nl: 'Campo International is een importeur en groothandel in Nootdorp. Wij leveren elke week stekken en stammen aan kwekerijen en groothandels in heel Europa. Ons assortiment en onze prijzen sturen wij op aanvraag.',
+    de: 'Campo International ist Importeur und Großhändler in Nootdorp. Jede Woche liefern wir Stecklinge und Stämme an Gärtnereien und Großhändler in ganz Europa. Sortiment und Preise erhalten Sie auf Anfrage.',
+    fr: 'Campo International est importateur et grossiste à Nootdorp. Chaque semaine, nous livrons boutures et cannes aux pépinières et grossistes de toute l’Europe. Notre gamme et nos prix sont disponibles sur demande.',
+    es: 'Campo International es importador y mayorista en Nootdorp. Cada semana suministramos esquejes y cañas a viveros y mayoristas de toda Europa. Nuestro surtido y precios, bajo petición.',
+    it: 'Campo International è importatore e grossista a Nootdorp. Ogni settimana forniamo talee e canne a vivai e grossisti in tutta Europa. Assortimento e prezzi su richiesta.',
+    pl: 'Campo International to importer i hurtownia z Nootdorp. Co tydzień dostarczamy sadzonki i pnie szkółkom i hurtowniom w całej Europie. Asortyment i ceny na zapytanie.',
   },
   metaDesc: {
-    en: 'Campo International (Nootdorp, the Netherlands) imports Dracaena, Yucca and Cordyline cuttings and canes from Costa Rica and Guatemala every week, for nurseries and wholesalers across Europe.',
-    nl: 'Campo International (Nootdorp) importeert elke week stekken en stammen van Dracaena, Yucca en Cordyline uit Costa Rica en Guatemala, voor kwekerijen en groothandels in heel Europa.',
-    de: 'Campo International (Nootdorp, Niederlande) importiert jede Woche Stecklinge und Stämme von Dracaena, Yucca und Cordyline aus Costa Rica und Guatemala, für Gärtnereien und Großhändler in ganz Europa.',
-    fr: 'Campo International (Nootdorp, Pays-Bas) importe chaque semaine des boutures et cannes de Dracaena, Yucca et Cordyline du Costa Rica et du Guatemala, pour les producteurs et grossistes de toute l’Europe.',
-    es: 'Campo International (Nootdorp, Países Bajos) importa cada semana esquejes y cañas de Dracaena, Yucca y Cordyline de Costa Rica y Guatemala, para viveros y mayoristas de toda Europa.',
-    it: 'Campo International (Nootdorp, Paesi Bassi) importa ogni settimana talee e canne di Dracaena, Yucca e Cordyline dal Costa Rica e dal Guatemala, per vivai e grossisti in tutta Europa.',
-    pl: 'Campo International (Nootdorp, Holandia) co tydzień importuje sadzonki i pnie dracen, juk i kordylin z Kostaryki i Gwatemali dla szkółek i hurtowni w całej Europie.',
+    en: 'Campo International, Nootdorp (the Netherlands): import and wholesale of cuttings and canes for nurseries and wholesalers. Price list on request.',
+    nl: 'Campo International, Nootdorp: import en groothandel in stekken en stammen voor kwekerijen en groothandels. Prijslijst op aanvraag.',
+    de: 'Campo International, Nootdorp (Niederlande): Import und Großhandel von Stecklingen und Stämmen für Gärtnereien und Großhändler. Preisliste auf Anfrage.',
+    fr: 'Campo International, Nootdorp (Pays-Bas) : import et vente en gros de boutures et cannes pour pépinières et grossistes. Liste de prix sur demande.',
+    es: 'Campo International, Nootdorp (Países Bajos): importación y venta al por mayor de esquejes y cañas para viveros y mayoristas. Lista de precios bajo petición.',
+    it: 'Campo International, Nootdorp (Paesi Bassi): importazione e ingrosso di talee e canne per vivai e grossisti. Listino su richiesta.',
+    pl: 'Campo International, Nootdorp (Holandia): import i hurt sadzonek oraz pni dla szkółek i hurtowni. Cennik na zapytanie.',
   },
-  factOrigin: { en: 'From', nl: 'Herkomst', de: 'Herkunft', fr: 'Origine', es: 'Origen', it: 'Origine', pl: 'Pochodzenie' },
+  factOrigin: { en: 'Delivery', nl: 'Levering', de: 'Lieferung', fr: 'Livraison', es: 'Entrega', it: 'Consegna', pl: 'Dostawa' },
   priceBtn: { en: 'Request the price list', nl: 'Prijslijst aanvragen', de: 'Preisliste anfordern', fr: 'Demander la liste de prix', es: 'Pedir la lista de precios', it: 'Richiedi il listino', pl: 'Poproś o cennik' },
 
-  rhythmK: { en: 'Every week the same rhythm', nl: 'Elke week hetzelfde ritme', de: 'Jede Woche derselbe Rhythmus', fr: 'Chaque semaine le même rythme', es: 'Cada semana el mismo ritmo', it: 'Ogni settimana lo stesso ritmo', pl: 'Co tydzień ten sam rytm' },
-  rhythmH: { en: 'From the nursery to your greenhouse in one week.', nl: 'Van de kwekerij naar uw kas in één week.', de: 'Von der Gärtnerei in Ihr Gewächshaus in einer Woche.', fr: 'De la pépinière à votre serre en une semaine.', es: 'Del vivero a su invernadero en una semana.', it: 'Dal vivaio alla vostra serra in una settimana.', pl: 'Ze szkółki do Twojej szklarni w tydzień.' },
-  r1H: { en: 'Tuesday: we order', nl: 'Dinsdag: wij bestellen', de: 'Dienstag: wir bestellen', fr: 'Mardi : nous commandons', es: 'Martes: hacemos el pedido', it: 'Martedì: ordiniamo', pl: 'Wtorek: zamawiamy' },
-  r1P: { en: 'Tell us during the week what you need. On Tuesday your order goes to the nursery in Costa Rica or Guatemala.', nl: 'Laat ons in de loop van de week weten wat u nodig heeft. Dinsdag gaat uw bestelling naar de kwekerij in Costa Rica of Guatemala.', de: 'Sagen Sie uns im Lauf der Woche, was Sie brauchen. Am Dienstag geht Ihre Bestellung an die Gärtnerei in Costa Rica oder Guatemala.', fr: 'Dites-nous dans la semaine ce dont vous avez besoin. Le mardi, votre commande part à la pépinière au Costa Rica ou au Guatemala.', es: 'Díganos durante la semana lo que necesita. El martes su pedido va al vivero en Costa Rica o Guatemala.', it: 'Diteci durante la settimana di cosa avete bisogno. Il martedì il vostro ordine va al vivaio in Costa Rica o Guatemala.', pl: 'W ciągu tygodnia powiedz nam, czego potrzebujesz. We wtorek zamówienie trafia do szkółki w Kostaryce lub Gwatemali.' },
-  r2H: { en: 'Friday: by air', nl: 'Vrijdag: per vliegtuig', de: 'Freitag: per Luftfracht', fr: 'Vendredi : par avion', es: 'Viernes: por avión', it: 'Venerdì: in aereo', pl: 'Piątek: samolotem' },
-  r2P: { en: 'The boxes fly to Amsterdam with their phytosanitary certificate and papers.', nl: 'De dozen vliegen naar Amsterdam, met fytocertificaat en papieren.', de: 'Die Kartons fliegen mit Pflanzengesundheitszeugnis und Papieren nach Amsterdam.', fr: 'Les cartons partent en avion vers Amsterdam, avec certificat phytosanitaire et documents.', es: 'Las cajas vuelan a Ámsterdam con su certificado fitosanitario y sus documentos.', it: 'Le scatole volano ad Amsterdam con certificato fitosanitario e documenti.', pl: 'Kartony lecą do Amsterdamu ze świadectwem fitosanitarnym i dokumentami.' },
-  r3H: { en: 'Monday: in Nootdorp', nl: 'Maandag: in Nootdorp', de: 'Montag: in Nootdorp', fr: 'Lundi : à Nootdorp', es: 'Lunes: en Nootdorp', it: 'Lunedì: a Nootdorp', pl: 'Poniedziałek: w Nootdorp' },
-  r3P: { en: 'Counted and split per customer, with a delivery note and a plant passport on every delivery.', nl: 'Geteld en verdeeld per klant, met pakbon en plantenpaspoort bij elke levering.', de: 'Gezählt und pro Kunde verteilt, mit Lieferschein und Pflanzenpass bei jeder Lieferung.', fr: 'Comptés et répartis par client, avec bon de livraison et passeport phytosanitaire à chaque livraison.', es: 'Contadas y repartidas por cliente, con albarán y pasaporte fitosanitario en cada entrega.', it: 'Contate e suddivise per cliente, con documento di trasporto e passaporto delle piante a ogni consegna.', pl: 'Policzone i podzielone na klientów, z dokumentem dostawy i paszportem roślin przy każdej dostawie.' },
+  rhythmK: { en: 'Why Campo', nl: 'Waarom Campo', de: 'Warum Campo', fr: 'Pourquoi Campo', es: 'Por qué Campo', it: 'Perché Campo', pl: 'Dlaczego Campo' },
+  rhythmH: { en: 'One steady partner, every week.', nl: 'Eén vaste partner, elke week.', de: 'Ein fester Partner, jede Woche.', fr: 'Un partenaire fiable, chaque semaine.', es: 'Un socio fijo, cada semana.', it: 'Un partner stabile, ogni settimana.', pl: 'Stały partner, co tydzień.' },
+  r1H: { en: 'Fresh every week', nl: 'Elke week vers', de: 'Jede Woche frisch', fr: 'Frais chaque semaine', es: 'Fresco cada semana', it: 'Fresco ogni settimana', pl: 'Co tydzień świeże' },
+  r1P: { en: 'What you order arrives fresh in Nootdorp every week, ready for your nursery.', nl: 'Wat u bestelt, komt elke week vers binnen in Nootdorp, klaar voor uw kwekerij.', de: 'Was Sie bestellen, kommt jede Woche frisch in Nootdorp an, bereit für Ihre Gärtnerei.', fr: 'Ce que vous commandez arrive frais à Nootdorp chaque semaine, prêt pour votre pépinière.', es: 'Lo que pide llega fresco a Nootdorp cada semana, listo para su vivero.', it: 'Ciò che ordinate arriva fresco a Nootdorp ogni settimana, pronto per il vostro vivaio.', pl: 'To, co zamówisz, co tydzień dociera świeże do Nootdorp, gotowe dla Twojej szkółki.' },
+  r2H: { en: 'Counted and checked', nl: 'Geteld en gecontroleerd', de: 'Gezählt und geprüft', fr: 'Comptés et contrôlés', es: 'Contado y revisado', it: 'Contate e controllate', pl: 'Policzone i sprawdzone' },
+  r2P: { en: 'Every delivery is counted and checked by us, with a delivery note and a plant passport.', nl: 'Elke levering wordt bij ons geteld en gecontroleerd, met pakbon en plantenpaspoort.', de: 'Jede Lieferung wird bei uns gezählt und geprüft, mit Lieferschein und Pflanzenpass.', fr: 'Chaque livraison est comptée et contrôlée chez nous, avec bon de livraison et passeport phytosanitaire.', es: 'Cada entrega se cuenta y revisa en nuestras instalaciones, con albarán y pasaporte fitosanitario.', it: 'Ogni consegna viene contata e controllata da noi, con documento di trasporto e passaporto delle piante.', pl: 'Każda dostawa jest u nas liczona i sprawdzana, z dokumentem dostawy i paszportem roślin.' },
+  r3H: { en: 'Personal contact', nl: 'Persoonlijk contact', de: 'Persönlicher Kontakt', fr: 'Contact personnel', es: 'Trato personal', it: 'Contatto personale', pl: 'Osobisty kontakt' },
+  r3P: { en: 'You order from one fixed contact, by phone or email. No web shop, no surprises.', nl: 'U bestelt bij één vast aanspreekpunt, per telefoon of mail. Geen webshop, geen verrassingen.', de: 'Sie bestellen bei einem festen Ansprechpartner, per Telefon oder E-Mail. Kein Webshop, keine Überraschungen.', fr: 'Vous commandez auprès d’un interlocuteur unique, par téléphone ou e-mail. Pas de boutique en ligne, pas de surprises.', es: 'Pide a un único contacto fijo, por teléfono o correo. Sin tienda online, sin sorpresas.', it: 'Ordinate a un unico referente, per telefono o e-mail. Nessun negozio online, nessuna sorpresa.', pl: 'Zamawiasz u jednej stałej osoby, telefonicznie lub mailowo. Bez sklepu internetowego, bez niespodzianek.' },
 
-  rangeH: { en: 'Dracaena, Yucca and Cordyline.', nl: 'Dracaena, Yucca en Cordyline.', de: 'Dracaena, Yucca und Cordyline.', fr: 'Dracaena, Yucca et Cordyline.', es: 'Dracaena, Yucca y Cordyline.', it: 'Dracaena, Yucca e Cordyline.', pl: 'Dracena, juka i kordylina.' },
-  rangeP: { en: 'Canes to root and top cuttings, ready for your nursery. A selection from our range; other sizes and varieties on request.', nl: 'Stammen om te bewortelen en kopstekken, klaar voor uw kwekerij. Een greep uit ons assortiment; andere maten en soorten op aanvraag.', de: 'Stämme zum Bewurzeln und Kopfstecklinge, bereit für Ihre Gärtnerei. Eine Auswahl aus unserem Sortiment; andere Größen und Sorten auf Anfrage.', fr: 'Cannes à enraciner et boutures de tête, prêtes pour votre pépinière. Un aperçu de notre gamme ; autres tailles et variétés sur demande.', es: 'Cañas para enraizar y esquejes apicales, listos para su vivero. Una muestra de nuestro surtido; otros tamaños y variedades bajo pedido.', it: 'Canne da radicare e talee apicali, pronte per il vostro vivaio. Una selezione del nostro assortimento; altri formati e varietà su richiesta.', pl: 'Pnie do ukorzeniania i sadzonki wierzchołkowe, gotowe dla Twojej szkółki. Wybór z naszego asortymentu; inne rozmiary i odmiany na zapytanie.' },
   everyWeek: { en: 'Every week', nl: 'Elke week', de: 'Jede Woche', fr: 'Chaque semaine', es: 'Cada semana', it: 'Ogni settimana', pl: 'Co tydzień' },
-  sizesL: { en: 'Sizes', nl: 'Maten', de: 'Größen', fr: 'Tailles', es: 'Tamaños', it: 'Misure', pl: 'Rozmiary' },
 
   formK: { en: 'Price list', nl: 'Prijslijst', de: 'Preisliste', fr: 'Liste de prix', es: 'Lista de precios', it: 'Listino', pl: 'Cennik' },
   formH: { en: 'Request this week’s price list.', nl: 'Vraag de prijslijst van deze week aan.', de: 'Fordern Sie die Preisliste dieser Woche an.', fr: 'Demandez la liste de prix de la semaine.', es: 'Pida la lista de precios de esta semana.', it: 'Richiedete il listino di questa settimana.', pl: 'Poproś o cennik na ten tydzień.' },
-  formP: { en: 'Leave your details and we will contact you personally, usually within one working day. Prefer to call? That is fine too.', nl: 'Laat uw gegevens achter en wij nemen persoonlijk contact met u op, meestal binnen een werkdag. Liever bellen? Dat kan ook.', de: 'Hinterlassen Sie Ihre Daten, und wir melden uns persönlich, meist innerhalb eines Werktags. Lieber anrufen? Gern.', fr: 'Laissez vos coordonnées et nous vous contacterons personnellement, en général sous un jour ouvré. Vous préférez appeler ? Avec plaisir.', es: 'Déjenos sus datos y le contactaremos personalmente, normalmente en un día laborable. ¿Prefiere llamar? También puede.', it: 'Lasciate i vostri dati e vi contatteremo personalmente, di solito entro un giorno lavorativo. Preferite chiamare? Va benissimo.', pl: 'Zostaw swoje dane, a skontaktujemy się osobiście, zwykle w ciągu jednego dnia roboczego. Wolisz zadzwonić? Też można.' },
+  formP: { en: 'Our range and prices are for professional buyers only. Leave your details and we will contact you personally, usually within one working day.', nl: 'Ons assortiment en onze prijzen zijn alleen voor professionele afnemers. Laat uw gegevens achter en wij nemen persoonlijk contact met u op, meestal binnen een werkdag.', de: 'Sortiment und Preise nur für gewerbliche Abnehmer. Hinterlassen Sie Ihre Daten, und wir melden uns persönlich, meist innerhalb eines Werktags.', fr: 'Notre gamme et nos prix sont réservés aux acheteurs professionnels. Laissez vos coordonnées et nous vous contacterons personnellement, en général sous un jour ouvré.', es: 'Nuestro surtido y precios son solo para compradores profesionales. Déjenos sus datos y le contactaremos personalmente, normalmente en un día laborable.', it: 'Assortimento e prezzi solo per acquirenti professionali. Lasciate i vostri dati e vi contatteremo personalmente, di solito entro un giorno lavorativo.', pl: 'Asortyment i ceny tylko dla odbiorców profesjonalnych. Zostaw dane, a skontaktujemy się osobiście, zwykle w ciągu jednego dnia roboczego.' },
   fName: { en: 'Your name', nl: 'Uw naam', de: 'Ihr Name', fr: 'Votre nom', es: 'Su nombre', it: 'Il vostro nome', pl: 'Imię i nazwisko' },
   fCompany: { en: 'Company', nl: 'Bedrijf', de: 'Firma', fr: 'Société', es: 'Empresa', it: 'Azienda', pl: 'Firma' },
   fCountry: { en: 'Country', nl: 'Land', de: 'Land', fr: 'Pays', es: 'País', it: 'Paese', pl: 'Kraj' },
   fMail: { en: 'Email', nl: 'E-mail', de: 'E-Mail', fr: 'E-mail', es: 'Correo', it: 'E-mail', pl: 'E-mail' },
   fPhone: { en: 'Phone (optional)', nl: 'Telefoon (mag leeg)', de: 'Telefon (optional)', fr: 'Téléphone (facultatif)', es: 'Teléfono (opcional)', it: 'Telefono (facoltativo)', pl: 'Telefon (opcjonalnie)' },
   fWhat: { en: 'What are you interested in?', nl: 'Waar heeft u interesse in?', de: 'Wofür interessieren Sie sich?', fr: 'Qu’est-ce qui vous intéresse ?', es: '¿Qué le interesa?', it: 'Cosa vi interessa?', pl: 'Co Cię interesuje?' },
-  fMsg: { en: 'Message (optional): quantities, sizes, delivery week', nl: 'Bericht (mag leeg): aantallen, maten, leverweek', de: 'Nachricht (optional): Mengen, Größen, Lieferwoche', fr: 'Message (facultatif) : quantités, tailles, semaine de livraison', es: 'Mensaje (opcional): cantidades, tamaños, semana de entrega', it: 'Messaggio (facoltativo): quantità, misure, settimana di consegna', pl: 'Wiadomość (opcjonalnie): ilości, rozmiary, tydzień dostawy' },
+  fMsg: { en: 'What are you looking for? (optional)', nl: 'Waar bent u naar op zoek? (mag leeg)', de: 'Wonach suchen Sie? (optional)', fr: 'Que recherchez-vous ? (facultatif)', es: '¿Qué busca? (opcional)', it: 'Cosa cercate? (facoltativo)', pl: 'Czego szukasz? (opcjonalnie)' },
   fSend: { en: 'Send request', nl: 'Aanvraag versturen', de: 'Anfrage senden', fr: 'Envoyer la demande', es: 'Enviar solicitud', it: 'Invia richiesta', pl: 'Wyślij zapytanie' },
   fPriv: { en: 'We only use your details to contact you about this request.', nl: 'Wij gebruiken uw gegevens alleen om over deze aanvraag contact met u op te nemen.', de: 'Wir verwenden Ihre Daten nur, um Sie zu dieser Anfrage zu kontaktieren.', fr: 'Nous utilisons vos coordonnées uniquement pour vous répondre au sujet de cette demande.', es: 'Solo usamos sus datos para contactarle sobre esta solicitud.', it: 'Usiamo i vostri dati solo per ricontattarvi su questa richiesta.', pl: 'Używamy Twoich danych wyłącznie, by odpowiedzieć na to zapytanie.' },
   fThanks: { en: 'Thank you. We have your request and will contact you personally.', nl: 'Dank u. Wij hebben uw aanvraag en nemen persoonlijk contact met u op.', de: 'Vielen Dank. Wir haben Ihre Anfrage und melden uns persönlich.', fr: 'Merci. Nous avons bien reçu votre demande et vous contacterons personnellement.', es: 'Gracias. Hemos recibido su solicitud y le contactaremos personalmente.', it: 'Grazie. Abbiamo ricevuto la richiesta e vi contatteremo personalmente.', pl: 'Dziękujemy. Otrzymaliśmy zapytanie i skontaktujemy się osobiście.' },
@@ -1627,7 +1526,7 @@ const TX = {
   phoneMail: { en: 'Phone and mail', nl: 'Telefoon en e-mail', de: 'Telefon und E-Mail', fr: 'Téléphone et e-mail', es: 'Teléfono y correo', it: 'Telefono ed e-mail', pl: 'Telefon i e-mail' },
   registration: { en: 'Registration', nl: 'Registratie', de: 'Registrierung', fr: 'Immatriculation', es: 'Registro', it: 'Registrazione', pl: 'Rejestracja' },
   vat: { en: 'VAT', nl: 'Btw', de: 'USt-IdNr.', fr: 'TVA', es: 'IVA', it: 'P. IVA', pl: 'VAT UE' },
-  footTag: { en: 'Import and wholesale of Dracaena, Yucca and Cordyline cuttings and canes, Nootdorp, the Netherlands.', nl: 'Import en groothandel in stekken en stammen van Dracaena, Yucca en Cordyline, Nootdorp.', de: 'Import und Großhandel von Stecklingen und Stämmen (Dracaena, Yucca, Cordyline), Nootdorp, Niederlande.', fr: 'Import et vente en gros de boutures et cannes de Dracaena, Yucca et Cordyline, Nootdorp, Pays-Bas.', es: 'Importación y venta al por mayor de esquejes y cañas de Dracaena, Yucca y Cordyline, Nootdorp, Países Bajos.', it: 'Importazione e ingrosso di talee e canne di Dracaena, Yucca e Cordyline, Nootdorp, Paesi Bassi.', pl: 'Import i hurt sadzonek oraz pni dracen, juk i kordylin, Nootdorp, Holandia.' },
+  footTag: { en: 'Import and wholesale of cuttings and canes, Nootdorp, the Netherlands.', nl: 'Import en groothandel in stekken en stammen, Nootdorp.', de: 'Import und Großhandel von Stecklingen und Stämmen, Nootdorp, Niederlande.', fr: 'Import et vente en gros de boutures et cannes, Nootdorp, Pays-Bas.', es: 'Importación y venta al por mayor de esquejes y cañas, Nootdorp, Países Bajos.', it: 'Importazione e ingrosso di talee e canne, Nootdorp, Paesi Bassi.', pl: 'Import i hurt sadzonek oraz pni, Nootdorp, Holandia.' },
   footLinks: { en: 'Links', nl: 'Links', de: 'Links', fr: 'Liens', es: 'Enlaces', it: 'Link', pl: 'Linki' },
   footCompany: { en: 'Company', nl: 'Bedrijf', de: 'Unternehmen', fr: 'Société', es: 'Empresa', it: 'Azienda', pl: 'Firma' },
   footProto: { en: 'Prototype with example data', nl: 'Prototype met voorbeelddata', de: 'Prototyp mit Beispieldaten', fr: 'Prototype avec données d’exemple', es: 'Prototipo con datos de ejemplo', it: 'Prototipo con dati di esempio', pl: 'Prototyp z przykładowymi danymi' },
@@ -1786,7 +1685,7 @@ const country = () => countryName('NL', CO.country);
 
 function pubTop(active, plain) {
   const item = (href, label, key, go) => `<a href="${href}"${go ? ` data-goto="${go}"` : ''}${active === key ? ' aria-current="page"' : ''}>${label}</a>`;
-  const nav = plain ? '' : `<nav class="top-nav" aria-label="${t('menu')}">${item('#/', t('navRange'), 'range', 'range')}${item('#/suppliers', t('navGrowers'), 'suppliers')}${item('#/', t('navContact'), 'contact', 'contact')}</nav>
+  const nav = plain ? '' : `<nav class="top-nav" aria-label="${t('menu')}">${item('#/', t('navRange'), 'aanvraag', 'aanvraag')}${item('#/suppliers', t('navGrowers'), 'suppliers')}${item('#/', t('navContact'), 'contact', 'contact')}</nav>
     ${langMenu()}`;
   return `<header class="site-top"><div class="wrap top-bar${plain ? ' plain' : ''}">${wordmark()}${nav}</div></header>`;
 }
@@ -1857,32 +1756,16 @@ function plantArt() {
   return `<div class="plate arch"><picture><source type="image/avif" srcset="${set('avif')}" sizes="${sizes}"><source type="image/webp" srcset="${set('webp')}" sizes="${sizes}"><img src="/img/${HERO_ART}-760.webp" width="1100" height="1400" alt="${t(HERO_ART + 'Alt')}" fetchpriority="high" decoding="async"></picture></div>`;
 }
 
-/* Jan's own trade, shown on the front page: canes to root and top cuttings, from Costa Rica and Guatemala */
-const RANGE = [
-  { k: 'hs', latin: 'Dracaena fragrans', size: '30 · 45 · 60 · 90 cm', name: { nl: 'Hockeystick', en: 'Hockey stick', de: 'Hockeystick', fr: 'Hockey stick', es: 'Hockey stick', it: 'Hockey stick', pl: 'Hockey stick' } },
-  { k: 'ds', latin: 'Dracaena fragrans', size: '90 · 120 · 150 cm', name: { nl: 'Dracaena stam', en: 'Dracaena cane', de: 'Dracaena-Stamm', fr: 'Canne de Dracaena', es: 'Caña de Dracaena', it: 'Canna di Dracaena', pl: 'Pień dracena' } },
-  { k: 'yu', latin: 'Yucca elephantipes', size: '60 · 90 · 120 cm', name: { nl: 'Yucca stam', en: 'Yucca cane', de: 'Yucca-Stamm', fr: 'Canne de Yucca', es: 'Caña de Yucca', it: 'Canna di Yucca', pl: 'Pień juki' } },
-  { k: 'ms', latin: 'Dracaena marginata', size: '60 cm', name: { nl: 'Marginata stam', en: 'Marginata cane', de: 'Marginata-Stamm', fr: 'Canne de Marginata', es: 'Caña de Marginata', it: 'Canna di Marginata', pl: 'Pień marginata' } },
-  { k: 'mk', latin: 'Dracaena marginata', size: '25 cm', name: { nl: 'Marginata kopstek', en: 'Marginata top cutting', de: 'Marginata-Kopfsteckling', fr: 'Bouture de tête Marginata', es: 'Esqueje apical de Marginata', it: 'Talea apicale di Marginata', pl: 'Sadzonka wierzchołkowa marginata' } },
-  { k: 'ck', latin: 'Cordyline fruticosa', size: '20 cm', name: { nl: 'Cordyline kopstek', en: 'Cordyline top cutting', de: 'Cordyline-Kopfsteckling', fr: 'Bouture de tête Cordyline', es: 'Esqueje apical de Cordyline', it: 'Talea apicale di Cordyline', pl: 'Sadzonka wierzchołkowa kordyliny' } },
-];
-const rName = r => r.name[LANG] || r.name.en;
-function rangeCard2(r) {
-  return `<li class="pcard" lang="${LANG}">
-    <div class="pcard-art">${BOT.plant(r.k)}<span class="badge quiet">${t('everyWeek')}</span></div>
-    <div class="pcard-body"><h3>${rName(r)}</h3><p class="p-latin">${r.latin}</p><p class="p-size"><span>${t('sizesL')}</span> ${r.size}</p></div>
-  </li>`;
-}
 function rhythm() {
   const ic = {
     r1: '<path d="M6 4h12v16H6z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 9h6M9 12.5h6M9 16h4" stroke="currentColor" stroke-width="1.5"/>',
-    r2: '<path d="M3 13.5l7-1.2L14.5 5c.8-1.2 2.6-.9 2.6.5l-1.6 6.3 4.6-.8c1.2-.2 1.6 1.4.5 1.9L4.5 17z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
+    r2: '<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="1.7"/>',
     r3: '<path d="M4 9l8-5 8 5v11H4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M9 20v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.5"/>',
   };
   return `<section class="sec sec-rhythm" aria-labelledby="rhythm-h">
     <div class="wrap">
       <div class="s-head"><p class="kicker">${t('rhythmK')}</p><h2 id="rhythm-h">${t('rhythmH')}</h2></div>
-      <ol class="rhythm">${['r1', 'r2', 'r3'].map((k, i) => `<li><span class="r-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${ic[k]}</svg></span><span class="r-n">${i + 1}</span><h3>${t(k + 'H')}</h3><p>${t(k + 'P')}</p></li>`).join('')}</ol>
+      <ol class="rhythm">${['r1', 'r2', 'r3'].map((k, i) => `<li><span class="r-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${ic[k]}</svg></span><h3>${t(k + 'H')}</h3><p>${t(k + 'P')}</p></li>`).join('')}</ol>
     </div>
   </section>`;
 }
@@ -1897,7 +1780,6 @@ function askForm() {
       ${f('telefoon', t('fPhone'), 'tel', ' autocomplete="tel" maxlength="40"')}
       ${f('land', t('fCountry'), 'text', ' autocomplete="country-name" maxlength="60"')}
     </div>
-    <fieldset class="ask-what"><legend>${t('fWhat')}</legend>${RANGE.map(r => `<label><input type="checkbox" name="interesse" value="${r.name.nl}"><span>${rName(r)}</span></label>`).join('')}</fieldset>
     <label class="ask-f ask-wide"><span>${t('fMsg')}</span><textarea name="bericht" rows="3" maxlength="2000"></textarea></label>
     <label class="ask-hp" aria-hidden="true">Website<input type="text" name="website" tabindex="-1" autocomplete="off"></label>
     <p class="form-err" role="alert" hidden></p>
@@ -1916,11 +1798,10 @@ function viewHome() {
         <p class="lede">${t('lede')}</p>
         <div class="actions">
           <a class="btn btn-leaf" href="#/" data-goto="aanvraag">${t('priceBtn')}</a>
-          <a class="btn btn-outline" href="#/" data-goto="range">${t('rangeK')}</a>
         </div>
         <dl class="hero-facts">
           <div><dt>${t('factWeek')}</dt><dd>${t('weekN', { n: isoWeek(TODAY) })}</dd></div>
-          <div><dt>${t('factOrigin')}</dt><dd>${countryName('CR', 'Costa Rica')} · ${countryName('GT', 'Guatemala')}</dd></div>
+          <div><dt>${t('factOrigin')}</dt><dd>${t('everyWeek')}</dd></div>
           <div><dt>${t('factOffice')}</dt><dd>${CO.town}</dd></div>
         </dl>
       </div>
@@ -1929,17 +1810,6 @@ function viewHome() {
   </section>
 
   ${rhythm()}
-
-  <section class="sec" id="range" aria-labelledby="range-h">
-    <div class="wrap">
-      <div class="s-head">
-        <p class="kicker">${t('rangeK')}</p>
-        <h2 id="range-h">${t('rangeH')}</h2>
-        <p>${t('rangeP')}</p>
-      </div>
-      <ul class="range-grid r6">${RANGE.map(rangeCard2).join('')}</ul>
-    </div>
-  </section>
 
   <section class="sec sec-sage" id="aanvraag" aria-labelledby="ask-h">
     <div class="wrap ask-in">
@@ -1956,7 +1826,7 @@ function viewHome() {
   <section class="sec" aria-label="${t('growK')}, ${t('custK')}">
     <div class="wrap doors">
       <article class="door">
-        <div class="door-art">${BOT.plant('yu', 'door-plant')}</div>
+        <div class="door-art">${BOT.plant('cala', 'door-plant')}</div>
         <p class="kicker">${t('growK')}</p>
         <h2>${t('growH')}</h2>
         <p>${t('growP')}</p>
@@ -1964,7 +1834,7 @@ function viewHome() {
         <a class="go" href="#/suppliers">${t('growMore')}</a>
       </article>
       <article class="door">
-        <div class="door-art">${BOT.plant('ck', 'door-plant')}</div>
+        <div class="door-art">${BOT.plant('mons', 'door-plant')}</div>
         <p class="kicker">${t('custK')}</p>
         <h2>${t('custH')}</h2>
         <p>${t('custP')}</p>

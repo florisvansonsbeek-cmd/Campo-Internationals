@@ -2,7 +2,7 @@
 
 De website van Campo International (Nootdorp) en de **Campo desk** erachter.
 
-- **Website** (`/`): stekken en stammen uit Costa Rica en Guatemala, het weekritme (dinsdag bestellen, vrijdag vliegen, maandag in Nootdorp), het assortiment, een formulier **Prijslijst aanvragen** (komt in de desk als kans bij Nieuwe klanten, "via de website"; er gaat niets automatisch terug) en de pagina voor leveranciers. Zeven talen (`?lang=nl` enzovoort). De server vult de kop per bezoek (canonical, hreflang, deelplaatje `/img/delen.png`), met `robots.txt` en `sitemap.xml`.
+- **Website** (`/`): bewust discreet (Jan wil zijn niche houden): stekken en stammen voor kwekerijen en vakhandel, zonder herkomst, leveranciers, ritme, producten of maten; assortiment en prijzen alleen op aanvraag via een formulier **Prijslijst aanvragen** (komt in de desk als kans bij Nieuwe klanten, "via de website"; er gaat niets automatisch terug) en de pagina voor leveranciers. Zeven talen (`?lang=nl` enzovoort). De server vult de kop per bezoek (canonical, hreflang, deelplaatje `/img/delen.png`), met `robots.txt` en `sitemap.xml`.
 - **Campo desk** (`/desk/`): Jans week, van het telefoontje van de klant tot de factuur in zijn mail.
 
 Uitgangspunt: **de desk leest, telt, verdeelt en zet klaar; Jan bestelt, keurt goed en verstuurt.** Er wordt niets automatisch besteld, gemaild of betaald.
