@@ -34,6 +34,7 @@ const isOpen = d => !d.slot?.dicht;
 const frozen = d => (isOpen(d) ? hardOf(d) : new Set([...(d.alleKlanten || []).map(x => x.id), ...d.klanten.map(x => x.klant_id)]));
 const heropenFor = (d, ks) => isOpen(d) && ks.some(k => k && softOf(d).has(k));
 
+const notInNames = d => d.partijen.filter(p => p.regels.length && !p.binnen_op).map(p => `${h(short(p.leverancier))} (${h(p.nummer)})`).join(', ');
 const short = n => String(n || '').replace(/ (S\.A\.|B\.V\.|GmbH|Ltd)$/, '');
 const sum = (a, f) => a.reduce((t, x) => t + (Number(f(x)) || 0), 0);
 const lines = d => d.partijen.flatMap(p => p.regels.map(r => ({ ...r, nummer: p.nummer, regio: p.regio, partij_id: p.id, leverancier: p.leverancier })));
@@ -294,8 +295,10 @@ function board(d) {
     ${d.eruit.length ? `<div class="outk"><h3 class="h3s">Eruit deze week</h3>${d.eruit.map(x => `<div class="outk-i"><span><b>${h(x.klant)}</b> <small>vroeg ${fNum(x.gevraagd)} dozen</small></span>
       ${open ? `<button type="button" class="btn btn-sm btn-line" data-act="reset" data-k="${x.klant_id}">Terugzetten</button>` : ''}</div>`).join('')}</div>` : ''}
     <div class="ok-row">${d.nagekeken ? `<span class="chip ok">${icon('check')}Nagekeken ${h(dayTime(d.nagekeken_op))}</span><button type="button" class="lnk small" data-act="nagekeken" data-terug="1">Weer openzetten</button>`
-      : `<button type="button" class="btn btn-leaf" data-act="nagekeken"${too.length || !allIn ? ' disabled' : ''}>${icon('check')}Klopt, naar de pakbonnen</button>
-        <span class="small muted">${too.length ? 'Eerst wat te veel verdeeld is aanpassen.' : allIn ? 'Daarna maak je de pakbonnen en facturen.' : 'Kan als alle zendingen binnen zijn.'}</span>`}</div>`;
+      : `<button type="button" class="btn btn-leaf" data-act="nagekeken"${too.length ? ' disabled' : ''}>${icon('check')}Klopt, naar de pakbonnen</button>
+        <span class="small ${too.length || !allIn ? 't-wait' : 'muted'}">${too.length ? `Eerst aanpassen: er is meer verdeeld dan er is (${too.map(r => `${h(r.product)} ${h(r.maat)}`).join(', ')}).`
+          : allIn ? 'Daarna maak je de pakbonnen en facturen.'
+            : `Nog niet binnen gemeld: ${notInNames(d)}. Bij Klopt kun je ze meteen op binnen zetten zoals de papieren zeggen, of <button type="button" class="lnk small" data-act="step" data-k="binnen">eerst tellen bij Binnen</button>.`}</span>`}</div>`;
 }
 
 // what goes on whose pallet, printed for the hall: per batch, then per customer
@@ -473,7 +476,7 @@ export async function render(params, query) {
   const early = d.vandaag < d.maandag;
   return `<div class="page wk monday">
     <div class="mon-top"><div><h1>Maandag</h1><p class="small muted">${early ? `Week ${d.week}: de dozen komen ${h(dLong(d.maandag))}. Je kunt alvast kijken.` : `Week ${d.week}, ${h(dLong(d.maandag))}.`}</p></div>
-      <div class="acts">${weekNav('maandag', d.maandag)}</div></div>
+      <div class="acts">${st.binnen || st.verdelen || st.pakbon || d.nagekeken || (d.akkoord || []).length ? `<button type="button" class="btn btn-line" data-act="opnieuw">${icon('undo')}Opnieuw doen</button>` : ''}${weekNav('maandag', d.maandag)}</div></div>
     <ol class="stepper" aria-label="Stappen">${STEPS.map(([k, l], i) => `<li class="${st[k] ? 'is-done' : k === up ? 'is-up' : ''}"><a href="#mon-${k}" data-act="step" data-k="${k}"><span class="n">${st[k] ? icon('check') : i + 1}</span>${l}</a></li>`).join('')}</ol>
     <div class="mon2">${STEPS.map(([k, l], i) => {
       const isOpen = openKey(k);
@@ -937,6 +940,29 @@ export const actions = {
     toast(`${short(p.leverancier)} is binnen${regels.length ? `, ${regels.length} ${regels.length === 1 ? 'regel' : 'regels'} anders geteld` : ''}. Op het Overzicht staat hij op groen.${regels.length && !isOpen(last) ? ' Verdelen staat op slot: de verdeling verandert niet mee.' : ''}`);
     ctx.refresh();
   },
+  // a Monday that is (partly) done, again from one step on
+  opnieuw: (el, ctx) => {
+    const st = state(last, slipsOf), vp = Object.values(last.vastPakbon || {}), hard = vp.filter(x => x.hard), soft = vp.filter(x => !x.hard);
+    const opt = (v, t, p, on) => `<label class="redo-o"><input type="radio" name="vanaf" value="${v}"${on ? ' checked' : ''}><span><b>${t}</b><small>${p}</small></span></label>`;
+    const slipsTxt = soft.length ? ` De ${soft.length === 1 ? 'pakbon die akkoord is, gaat' : `${soft.length} pakbonnen die akkoord zijn, gaan`} weer open (zelfde factuurnummer${soft.some(x => x.demoExact) ? ', en uit het demo-Exact' : ''}).` : '';
+    dialog({
+      title: `Maandag week ${last.week} opnieuw doen`, ok: 'Opnieuw doen',
+      body: `<p>Kies vanaf welke stap. Alles daarna gaat weer open; wat je al ingevuld had, blijft staan.</p>
+        <div class="redo">${opt('binnen', 'Vanaf Binnen', 'Alle zendingen staan weer op "nog niet binnen"; je tellingen blijven ingevuld. Daarna ook Verdelen en de pakbonnen opnieuw.', false)}
+          ${opt('verdelen', 'Vanaf Verdelen', `De verdeling is weer niet nagekeken en het slot gaat open: je verplaatst weer alles.${slipsTxt}`, st.verdelen || !st.pakbon)}
+          ${opt('pakbon', 'Alleen Pakbon en factuur', `De verdeling blijft zoals hij is.${slipsTxt || ' Er zijn nog geen pakbonnen akkoord.'}`, false)}</div>
+        ${hard.length ? `<p class="small t-wait">Blijft vast: ${hard.map(x => `${h(x.nummer)} (${x.hard === 'verstuurd' ? 'al verstuurd' : 'staat in Exact'})`).join(', ')}. Daarvoor maak je een creditnota.</p>` : ''}
+        <p class="small muted">De koers verander je bij stap 1 met Aanpassen; wat in Exact staat, zet je terug bij stap 5.</p>`,
+      onOk: async v => {
+        const r = await api(`/week/weken/${last.maandag}/opnieuw`, { method: 'POST', body: { vanaf: v.vanaf } });
+        const k = v.vanaf === 'pakbon' ? 'pakbon' : v.vanaf;
+        ['binnen', 'verdelen', 'pakbon', 'exact'].forEach(x => opened.delete(x)); closed.delete(k); opened.add(k);
+        toast(`Opnieuw vanaf ${({ binnen: 'Binnen', verdelen: 'Verdelen', pakbon: 'Pakbon en factuur' })[v.vanaf]}.${r.heropend ? ` ${r.heropend} ${r.heropend === 1 ? 'pakbon staat' : 'pakbonnen staan'} weer open.` : ''}${r.zendingen ? ` ${r.zendingen} ${r.zendingen === 1 ? 'zending' : 'zendingen'} weer op nog niet binnen.` : ''}${r.vast.length ? ` Vast gebleven: ${r.vast.map(x => x.nummer).join(', ')}.` : ''}`);
+        await ctx.refresh();
+        document.getElementById(`mon-${k}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      },
+    });
+  },
   'alles-binnen': async (el, ctx) => {
     const todo = last.partijen.filter(p => p.regels.length && !p.binnen_op);
     el.disabled = true;
@@ -996,6 +1022,25 @@ export const actions = {
   terug: () => stepGo('terug', { focus: true }),
   vooruit: () => stepGo('vooruit', { focus: true }),
   nagekeken: async (el, ctx) => {
+    const todo = el.dataset.terug ? [] : last.partijen.filter(p => p.regels.length && !p.binnen_op);
+    if (todo.length) {
+      // not everything is reported in yet: say which, and offer to tick them in as the papers say, then go on
+      dialog({
+        title: 'Nog niet alles is binnen gemeld', ok: 'Op binnen zetten en door',
+        body: `<p>Deze ${todo.length === 1 ? 'zending staat' : 'zendingen staan'} nog niet op binnen bij stap 2:</p>
+          <ul class="dl-list">${todo.map(p => `<li><b>${h(short(p.leverancier))}</b> · ${h(p.nummer)} · ${fNum(sum(p.regels, r => cntOf(r).g))} dozen</li>`).join('')}</ul>
+          <p>De verdeling rekent nu met wat de papieren zeggen${draft.size ? ' en met wat je al aanpaste bij Binnen' : ''}. Klopt dat met wat er staat? Dan zet de desk ${todo.length === 1 ? 'hem' : 'ze'} op binnen en ga je door naar de pakbonnen. Wil je eerst tellen, kies dan Annuleren en open stap 2.</p>`,
+        onOk: async () => {
+          for (const p of todo) { const regels = draftsOf(p); await api(`/week/partijen/${p.id}/binnen`, { method: 'POST', body: { binnen: true, regels } }); regels.forEach(x => draft.delete(x.id)); }
+          await api(`/week/weken/${last.maandag}/nagekeken`, { method: 'POST', body: { terug: false } });
+          opened.delete('verdelen'); closed.delete('pakbon');
+          toast(`${todo.length === 1 ? 'Zending' : `${todo.length} zendingen`} binnen en de verdeling nagekeken. Nu de pakbonnen en facturen.`);
+          await ctx.refresh();
+          document.getElementById('mon-pakbon')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        },
+      });
+      return;
+    }
     await api(`/week/weken/${last.maandag}/nagekeken`, { method: 'POST', body: { terug: !!el.dataset.terug } });
     if (el.dataset.terug) opened.add('verdelen'); else { opened.delete('verdelen'); closed.delete('pakbon'); }
     toast(el.dataset.terug ? 'De verdeling staat weer open.' : 'Nagekeken. Nu de pakbonnen en facturen.');

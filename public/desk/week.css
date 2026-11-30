@@ -1486,3 +1486,14 @@ table.xbt tr.xbt-t td{font-weight:700;color:var(--ink);border-top:2px solid var(
   .bs-other select{max-width:130px}
   .next.bs-go>div{min-width:0}
 }
+
+/* Maandag: opnieuw doen, and the list in the "nog niet binnen" question */
+.redo{display:grid;gap:8px;margin:12px 0}
+.redo-o{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:4px;cursor:pointer;background:var(--sheet)}
+.redo-o:has(input:checked){border-color:var(--forest);box-shadow:inset 3px 0 0 var(--forest)}
+.redo-o input{margin-top:4px;accent-color:var(--forest)}
+.redo-o b{display:block;font-size:15px}
+.redo-o small{display:block;font-size:13.5px;color:var(--ink-2);line-height:1.45;margin-top:2px}
+.dl-list{margin:8px 0 10px;padding-left:20px;display:grid;gap:3px}
+.mon-top .acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ok-row .t-wait .lnk{color:inherit}

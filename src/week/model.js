@@ -996,3 +996,31 @@ export async function badges(now = new Date()) {
       + (SELECT count(*) FROM partijen p WHERE p.maandag = ANY($1) AND p.verzonden_op <= $2 AND p.exact = 'open') AS maandag`, [weeks, now]);
   return { inkoop: Number(r.inkoop), maandag: Number(r.maandag) };
 }
+
+// Monday again from one step on (Jan's "opnieuw doen"). Everything after that step opens again, except what is truly
+// out of the desk's hands: a slip already sent to the customer or in the real Exact stays as it is (credit note), and a
+// shipment with boxes on such a slip stays in.
+//  pakbon:   the approved slips open again (same invoice number; out of the demo-Exact), to be made again at step 4
+//  verdelen: the above, and the hand-out is no longer "checked" and the lock opens
+//  binnen:   the above, and the shipments go back to "not yet in" (Jan's counts stay filled in)
+export async function redoFrom(maandag, vanaf, wie) {
+  if (!['binnen', 'verdelen', 'pakbon'].includes(vanaf)) throw fail('Kies vanaf welke stap.');
+  await ensureWeek(maandag);
+  const all = await rows(`SELECT s.id, s.klant_id, s.nummer, s.exact, k.naam AS klant,
+      (SELECT c.status FROM concepten c WHERE c.pakbon_id = s.id AND c.status <> 'vervallen' LIMIT 1) AS concept
+    FROM pakbonnen s JOIN klanten k ON k.id = s.klant_id WHERE s.maandag = $1 AND s.status = 'akkoord'`, [maandag]);
+  const demo = all.some(s => s.exact === 'in_exact') ? (await (await import('../exact.js')).exactCan()).bron === 'demo' : false;
+  const whyHard = s => (s.concept === 'verstuurd' ? 'al verstuurd' : s.exact === 'in_exact' && !demo ? 'staat in Exact' : null);
+  const hard = all.filter(whyHard), soft = all.filter(s => !whyHard(s));
+  await reopenFor(maandag, soft.map(s => s.klant_id), wie);
+  if (vanaf !== 'pakbon') await q('UPDATE weken SET nagekeken_op = NULL, nagekeken_door = NULL, slot_op = NULL, slot_door = NULL WHERE maandag = $1', [maandag]);
+  let terug = 0;
+  if (vanaf === 'binnen') {
+    const keep = hard.length ? (await rows(`SELECT DISTINCT x.partij_id FROM pakbon_regels r JOIN partij_regels x ON x.id = r.regel_id WHERE r.pakbon_id = ANY($1)`, [hard.map(s => s.id)])).map(x => x.partij_id) : [];
+    terug = (await rows(`UPDATE partijen SET binnen_op = NULL WHERE maandag = $1 AND binnen_op IS NOT NULL AND NOT (id = ANY($2::int[])) RETURNING id`, [maandag, keep])).length;
+    await q('UPDATE weken SET geteld_op = NULL, geteld_door = NULL WHERE maandag = $1', [maandag]);
+  }
+  await log(wie, `Maandag opnieuw vanaf ${vanaf}`, 'week', null, { maandag, heropend: soft.map(s => s.nummer), vast: hard.map(s => s.nummer), zendingen: terug });
+  await syncProposal(maandag);
+  return { heropend: soft.length, zendingen: terug, vast: hard.map(s => ({ nummer: s.nummer, klant: s.klant, waarom: whyHard(s) })) };
+}

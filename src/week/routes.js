@@ -7,7 +7,7 @@ import { addDays, focusMonday, isMonday, isoWeek, mondayOf, today, passed, r2, s
 import {
   weekData, syncProposal, setAllocation, resetAllocation, setRate, countBoxes, uncount, approveSlips, reopenSlip, markSlipsExact, markPartijExact,
   orderBook, addOrder, copyPrevious, placeOrders, updateLine, setStage, updatePartij, overview, badges, company, DEFAULT_COMPANY, weekTasks, deviations, proposeBatchNumber, markArrived, excludeCustomer, markChecked,
-  moveBoxes, moveMany, setShare, addWeekCustomer, removeWeekCustomer, addLine, removeLine, lockOf, setLock, giveFree } from './model.js';
+  moveBoxes, moveMany, setShare, addWeekCustomer, removeWeekCustomer, addLine, removeLine, lockOf, setLock, giveFree, redoFrom } from './model.js';
 import { slipDoc, slipPdfById, slipConcept } from './mail.js';
 import { customerList, customerDetail, yearData } from './stats.js';
 import { yearWorkbook, sheetRows } from './excel.js';
@@ -345,6 +345,11 @@ week.post('/weken/:maandag/nagekeken', wrap(async (req, res) => {
   if (!isMonday(req.params.maandag)) return bad(res, 'Geen maandag.');
   await markChecked(req.params.maandag, !!req.body?.terug, who(req));
   res.json({ ok: true });
+}));
+// Monday again from one step on: binnen, verdelen or pakbon (what is sent or in the real Exact stays)
+week.post('/weken/:maandag/opnieuw', wrap(async (req, res) => {
+  if (!isMonday(req.params.maandag)) return bad(res, 'Geen maandag.');
+  res.json({ ok: true, ...(await redoFrom(req.params.maandag, String(req.body?.vanaf || ''), who(req))) });
 }));
 week.post('/weken/:maandag/klant-eruit', wrap(async (req, res) => {
   if (!isMonday(req.params.maandag)) return bad(res, 'Geen maandag.');
