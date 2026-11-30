@@ -1,8 +1,8 @@
 // Bestellen en relaties: everything around ordering and the people Campo trades with, in one tab. The slider on top
 // picks the part, each card already saying how it stands. First the sheet with it all at a glance (what has no
 // destination and for whom, the best deals, the suppliers' risk and score, the price moves); then ordering on Tuesday,
-// good one-to-one deals to seal, possible new customers, what threatens the transport, the suppliers and the customers
-// under a magnifying glass, and what the plants cost and fetch. Every part is its own small page below the slider.
+// possible new customers, what threatens the transport and the customers under a magnifying glass. Every part is its
+// own small page below the slider; the full deals, suppliers and plants open from the sheet.
 import { api, h, icon, fNum, fEur } from '../core.js';
 import { dShort, dayTime } from '../wk.js';
 import * as bestellen from './bestellen.js';
@@ -11,9 +11,12 @@ import * as vervoer from './vervoer.js';
 import * as blad from './blad.js';
 
 export const PARTS = [
-  ['blad', 'In één blad', 'grid'], ['bestellen', 'Bestellen', 'phone'], ['deals', 'Deals', 'tag'], ['kansen', 'Nieuwe klanten', 'star'], ['vervoer', 'Vervoer', 'plane'],
-  ['leveranciers', 'Leveranciers', 'grower'], ['klanten', 'Klanten', 'customer'], ['planten', 'Planten', 'plant'],
+  ['blad', 'In één blad', 'grid'], ['bestellen', 'Bestellen', 'phone'], ['kansen', 'Nieuwe klanten', 'star'], ['vervoer', 'Vervoer', 'plane'], ['klanten', 'Klanten', 'customer'],
 ];
+// Deals, leveranciers and planten are summed up in the sheet, so they have no card of their own in the slider (that
+// was the same thing twice). Their full page, with offers to note, "Deal rond" and every plant, opens from the link
+// under that part of the sheet, with a way back.
+const DETAIL = { deals: ['Beste deals', 'bl-deals'], leveranciers: ['Leveranciers', 'bl-lev'], planten: ['Prijsschommelingen', 'bl-prijs'] };
 const pctTxt = v => (v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v * 100).toFixed(1).replace('.', ',')}%`);
 
 // one card: what the part is and, in a few words, how it stands now
@@ -59,15 +62,17 @@ let cur = 'bestellen';
 export async function render(params, query) {
   const pad = params.pad || 'handel';
   let part = query.get('deel') || (pad === 'relaties' ? query.get('soort') || 'klanten' : pad === 'klanten' ? 'klanten' : pad === 'bestellen' ? 'bestellen' : 'blad');
-  if (!PARTS.some(p => p[0] === part)) part = 'blad';
+  if (!PARTS.some(p => p[0] === part) && !DETAIL[part]) part = 'blad';
   cur = part;
+  const det = DETAIL[part];
   const m = query.get('maandag');
   const body = part === 'blad' ? blad.render(query) : part === 'bestellen' || part === 'deals' || part === 'kansen' ? bestellen.renderPart(part, query)
     : part === 'vervoer' ? vervoer.render(query) : relaties.renderPart(part, query);
   const [s, html] = await Promise.all([api(`/week/handel${m ? `?maandag=${m}` : ''}`).catch(() => null), body]);
   return `<div class="page wk hub">
-    <div class="hub-h"><h1>Bestellen en relaties</h1><p>Alles in één blad, en daarnaast bestellen, deals, nieuwe klanten, het vervoer, je leveranciers en klanten onder de loep, en wat de planten kosten.</p></div>
-    ${sliderHtml(PARTS, part, 'handel', s, lineOf)}
+    <div class="hub-h"><h1>Bestellen en relaties</h1><p>Alles in één blad (wat vrij staat, de beste deals, je leveranciers en de prijzen), en daarnaast bestellen, nieuwe klanten, het vervoer en je klanten onder de loep.</p></div>
+    ${sliderHtml(PARTS, det ? 'blad' : part, 'handel', s, lineOf)}
+    ${det ? `<p class="crumbs"><a class="back" href="#/handel?deel=blad">${icon('back')}In één blad</a><span class="faint">${h(det[0])}, alles</span></p>` : ''}
     <div class="hub-b" id="h-${part}">${html}</div>
   </div>`;
 }
