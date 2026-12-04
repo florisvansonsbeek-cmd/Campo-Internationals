@@ -374,27 +374,47 @@ function slipsStep(d, s, st) {
 
 // ---------------------------------------------------------------- 5 Exact: every entry as Exact holds it
 const XST = { ok: ['ok', 'Klopt'], verschil: ['bad', 'Verschil'], mist: ['bad', 'Mist in Exact'], open: ['wait', 'Nog niet in Exact'] };
+// Entering by hand in Exact: every value is a button that puts it on the clipboard exactly as Exact wants it typed
+// (no currency sign, a decimal comma, no thousands dots, dates as 29-11-2026); Enter then takes the next value. What
+// was copied stays marked (in this browser), so Jan sees how far he got.
+const exNum = v => String(Math.round(Number(v) || 0));
+const exDec = (v, max = 4) => Number(v || 0).toLocaleString('nl-NL', { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: max });
+const COPIED_KEY = 'campo-exact-gekopieerd';
+const copyAs = async (text, msg) => {
+  try { await navigator.clipboard.writeText(text); } catch { const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
+  toast(msg);
+};
+// which entries are open, so a refresh after an action keeps them open
+const openEntries = new Set();
+document.addEventListener('toggle', e => { const d = e.target; if (d && d.matches && d.matches('details[data-k]')) { if (d.open) openEntries.add(d.dataset.k); else openEntries.delete(d.dataset.k); } }, true);
+const copied = (() => { try { return new Set(JSON.parse(localStorage.getItem(COPIED_KEY) || '[]')); } catch { return new Set(); } })();
+const keepCopied = () => { try { localStorage.setItem(COPIED_KEY, JSON.stringify([...copied].slice(-3000))); } catch { /* private mode: only for this visit */ } };
+const cc = (key, value, show, cls = '') => `<button type="button" class="xc${cls ? ` ${cls}` : ''}${copied.has(key) ? ' is-copied' : ''}" data-act="x-cell" data-k="${h(key)}" data-v="${h(value)}" title="Kopieer ${h(value)}">${show}</button>`;
+// one line as Exact's columns, tab-separated (also for Excel)
+const lineCells = (l, cur) => [l.artikel || '', exNum(l.stuks), exNum(l.korting || 0), exDec(l.prijs), dmy(l.ontvangst), l.btw_code || '', exDec(l.bedrag, 2), l.kostendrager];
 function entry(y, kind, src) {
   const [t, w] = XST[y.status] || ['info', y.status];
   const cur = y.valuta, code = kind === 'verkoop' ? y.debiteur : y.crediteur, who = kind === 'verkoop' ? y.klant : y.leverancier;
   const wrong = y.status === 'verschil' || y.status === 'mist';
-  return `<li class="xw-i t-${t}"><details${wrong ? ' open' : ''}>
-    <summary><span class="xw-n"><b>${h(kind === 'verkoop' ? y.nummer : `Batch ${y.nummer}`)}</b><small>${h(who)}${code ? ` · ${kind === 'verkoop' ? 'debiteur' : 'crediteur'} ${h(code)}` : ''}</small></span>
+  const K = `${kind}-${y.id}-${y.maandag || ''}`, ref = kind === 'verkoop' ? y.nummer : `Batch ${y.nummer}`, datum = y.exact?.datum || y.datum;
+  return `<li class="xw-i t-${t}"><details${wrong || openEntries.has(K) ? ' open' : ''} data-k="${h(K)}">
+    <summary><span class="xw-n"><b>${h(ref)}</b><small>${h(who)}${code ? ` · ${kind === 'verkoop' ? 'debiteur' : 'crediteur'} ${h(code)}` : ''}</small></span>
       <span class="xw-b num">${money(kind === 'verkoop' ? y.totaal : y.bedrag, cur)}</span><span class="chip ${t}">${w}</span><span class="xw-c" aria-hidden="true">${icon('back')}</span></summary>
     <div class="xb">
       <dl class="xb-h"><div><dt>${kind === 'verkoop' ? 'Verkoopboeking' : 'Inkoopboeking'}</dt><dd>${y.exact?.nummer ? h(y.exact.nummer) : '<span class="faint">nog geen nummer</span>'}</dd></div>
-        <div><dt>Dagboek</dt><dd>${h(y.dagboek || '–')}</dd></div>
-        <div><dt>Datum</dt><dd>${dmy(y.exact?.datum || y.datum)}</dd></div>
-        <div><dt>${kind === 'verkoop' ? 'Debiteur' : 'Crediteur'}</dt><dd>${code ? h(code) : '<span class="t-bad">geen nummer</span>'} ${h(who)}</dd></div>
-        <div><dt>Uw referentie</dt><dd>${h(kind === 'verkoop' ? y.nummer : `Batch ${y.nummer}`)}</dd></div>
-        <div><dt>Valuta</dt><dd>${cur}${y.koers ? `<small class="xb-k" title="De valuta verwerk je op maandag, met de koers van die maandag">koers maandag ${dmy(y.koersdag)}: 1 € = $ ${fKoers(y.koers)}</small>` : ''}</dd></div></dl>
-      <div class="tbwrap"><table class="tb xbt"><thead><tr><th>Artikelnummer</th><th class="r">Aantal</th><th class="r">Korting</th><th class="r">Netto prijs</th><th>Ontvangstdatum</th><th>Btw-code</th><th class="r">Totaalbedrag</th><th>Kostendrager</th></tr></thead><tbody>
-        ${y.regels.map(l => `<tr><td><b>${h(l.artikel || '–')}</b><small>${h(l.omschrijving)}</small></td><td class="r num">${fNum(l.stuks)}</td><td class="r num">${fNum(l.korting || 0)}%</td><td class="r num">${unit(l.prijs, cur)}</td>
-          <td class="num">${dmy(l.ontvangst)}</td><td>${l.btw_code ? h(l.btw_code) : '<span class="faint">–</span>'}</td><td class="r num">${money(l.bedrag, cur)}</td><td><span class="kd">${h(l.kostendrager)}</span></td></tr>`).join('')}
+        <div><dt>Dagboek</dt><dd>${y.dagboek ? cc(`${K}-dagboek`, y.dagboek, h(y.dagboek)) : '–'}</dd></div>
+        <div><dt>Datum</dt><dd>${datum ? cc(`${K}-datum`, dmy(datum), dmy(datum)) : '–'}</dd></div>
+        <div><dt>${kind === 'verkoop' ? 'Debiteur' : 'Crediteur'}</dt><dd>${code ? cc(`${K}-code`, code, h(code)) : '<span class="t-bad">geen nummer</span>'} <small class="xb-w">${h(who)}</small></dd></div>
+        <div><dt>Uw referentie</dt><dd>${cc(`${K}-ref`, ref, h(ref))}</dd></div>
+        <div><dt>Valuta</dt><dd>${cc(`${K}-valuta`, cur, cur)}${y.koers ? `<small class="xb-k" title="De valuta verwerk je op maandag, met de koers van die maandag">koers maandag ${dmy(y.koersdag)}: 1 € = $ ${cc(`${K}-koers`, exDec(y.koers, 5), fKoers(y.koers))}</small>` : ''}</dd></div></dl>
+      <div class="tbwrap"><table class="tb xbt"><thead><tr><th>Artikelnummer</th><th class="r">Aantal</th><th class="r">Korting</th><th class="r">Netto prijs</th><th>Ontvangstdatum</th><th>Btw-code</th><th class="r">Totaalbedrag</th><th>Kostendrager</th><th><span class="sr">Hele regel</span></th></tr></thead><tbody>
+        ${y.regels.map((l, i) => { const c = lineCells(l, cur), k = col => `${K}-${i}-${col}`; return `<tr><td>${cc(k('a'), c[0], `<b>${h(l.artikel || '–')}</b>`)}<small>${h(l.omschrijving)}</small></td><td class="r num">${cc(k('n'), c[1], fNum(l.stuks))}</td><td class="r num">${cc(k('k'), c[2], `${fNum(l.korting || 0)}%`)}</td><td class="r num">${cc(k('p'), c[3], unit(l.prijs, cur))}</td>
+          <td class="num">${cc(k('d'), c[4], dmy(l.ontvangst))}</td><td>${l.btw_code ? cc(k('b'), c[5], h(l.btw_code)) : '<span class="faint">–</span>'}</td><td class="r num">${cc(k('t'), c[6], money(l.bedrag, cur))}</td><td>${cc(k('c'), c[7], `<span class="kd">${h(l.kostendrager)}</span>`)}</td>
+          <td><button type="button" class="btn btn-sm btn-ghost xr" data-act="x-row" data-kind="${kind}" data-id="${y.id}" data-i="${i}" title="Kopieer de hele regel (alle kolommen, gescheiden door tabs)">${icon('copy')}<span class="sr">Hele regel</span></button></td></tr>`; }).join('')}
       </tbody><tfoot>
-        <tr><td colspan="6">Totaal${kind === 'verkoop' ? ' excl. btw' : ''}</td><td class="r num">${money(y.bedrag, cur)}</td><td></td></tr>
-        ${kind === 'verkoop' ? `<tr><td colspan="6">Btw ${y.btw_pct ? `${y.btw_pct}%` : y.btw_soort === 'verlegd' ? 'verlegd (0%)' : '0%, uitvoer'}</td><td class="r num">${money(y.btw)}</td><td></td></tr>
-        <tr class="xbt-t"><td colspan="6">Totaal</td><td class="r num">${money(y.totaal)}</td><td></td></tr>` : ''}
+        <tr><td colspan="6">Totaal${kind === 'verkoop' ? ' excl. btw' : ''}</td><td class="r num">${cc(`${K}-tot`, exDec(y.bedrag, 2), money(y.bedrag, cur))}</td><td colspan="2"></td></tr>
+        ${kind === 'verkoop' ? `<tr><td colspan="6">Btw ${y.btw_pct ? `${y.btw_pct}%` : y.btw_soort === 'verlegd' ? 'verlegd (0%)' : '0%, uitvoer'}</td><td class="r num">${cc(`${K}-btw`, exDec(y.btw, 2), money(y.btw))}</td><td colspan="2"></td></tr>
+        <tr class="xbt-t"><td colspan="6">Totaal</td><td class="r num">${cc(`${K}-incl`, exDec(y.totaal, 2), money(y.totaal))}</td><td colspan="2"></td></tr>` : ''}
       </tfoot></table></div>
       ${back(y, kind)}${entryActs(y, kind, src)}
     </div></details></li>`;
@@ -410,7 +430,7 @@ function back(y, kind) {
 // or there is no Exact to read back from)
 function entryActs(y, kind, src) {
   const k = `data-kind="${kind}" data-id="${y.id}"`, a = [];
-  if (y.status === 'open' || y.status === 'mist') a.push(`<button type="button" class="btn btn-sm btn-ghost" data-act="x-copy" ${k}>${icon('copy')}Kopieer regels</button>`);
+  a.push(`<button type="button" class="btn btn-sm btn-ghost" data-act="x-copy" ${k} title="Alle regels met de kolomnamen erboven, gescheiden door tabs (voor Excel)">${icon('copy')}Kopieer alle regels</button>`);
   if (y.status === 'open') a.push(`<button type="button" class="lnk small" data-act="x-hand" ${k}>Met de hand in Exact gezet</button>`);
   else if (y.status === 'mist' || !src) a.push(`<button type="button" class="lnk small" data-act="x-terug" ${k}>Terugzetten: nog niet in Exact</button>`);
   return a.length ? `<p class="xb-a">${a.join('')}</p>` : '';
@@ -437,6 +457,7 @@ function exactStep(d, s, x) {
   const sec = (title, list, kind) => (list.length ? `<h3 class="h3s">${title}</h3><ul class="xw">${list.map(y => entry(y, kind, x.bron)).join('')}</ul>` : '');
   return `${top}
     <div class="xw-top"><p class="small muted xw-src">${src}</p>${facts ? `<p class="xw-sum">${facts}</p>` : ''}</div>
+    <p class="small xw-how">${icon('copy')}Klik op een waarde en plak hem in Exact; daarna kopieert Enter de volgende. Wat je kopieerde, wordt groen.</p>
     ${sec(`Facturen van week ${d.week}`, x.facturen, 'verkoop')}
     ${sec(`Inkooporders van week ${d.week}`, x.inkoop, 'inkoop')}
     ${done.length || shipped.length ? `<p class="acts-row"><a class="btn btn-line" href="/api/week/weken/${d.maandag}/exact.xlsx">${icon('db')}Excel voor Exact</a>
@@ -1155,14 +1176,25 @@ export const actions = {
     ctx.refresh();
   },
   'x-copy': el => {
-    const y = entryOf(el), verkoop = el.dataset.kind === 'verkoop';
+    const y = entryOf(el);
     if (!y) return;
-    const cur = y.valuta || (verkoop ? 'EUR' : 'USD'), nl = v => String(v ?? '').replace('.', ',');
-    // the lines as Jan enters them in Exact: article, how many, discount, net price, date of receipt, VAT code, total, cost unit
-    return copy([verkoop ? `Klant\t${y.klant}\t${y.debiteur || ''}` : `Leverancier\t${y.leverancier}\t${y.crediteur || ''}`, `${verkoop ? 'Factuur' : 'Batch'}\t${y.nummer}\t${dmy(y.datum)}`,
-      `Valuta\t${cur}${y.koers ? `\tkoers maandag ${dmy(y.koersdag)}: 1 euro = ${nl(y.koers)} dollar` : ''}`,
-      `Artikelnummer\tAantal\tKorting\tNetto prijs\tOntvangstdatum\tBtw-code\tTotaalbedrag\tKostendrager`,
-      ...y.regels.map(l => [l.artikel || '', l.stuks, `${l.korting || 0}%`, nl(l.prijs), dmy(l.ontvangst), l.btw_code || '', nl(l.bedrag), l.kostendrager].join('\t'))].join('\n'));
+    // the lines as Exact's columns with their names above them, tab-separated: pastes straight into Excel
+    const head = ['Artikelnummer', 'Aantal', 'Korting', 'Netto prijs', 'Ontvangstdatum', 'Btw-code', 'Totaalbedrag', 'Kostendrager'];
+    return copyAs([head, ...y.regels.map(l => lineCells(l, y.valuta))].map(r => r.join('\t')).join('\n'), `${y.regels.length} ${y.regels.length === 1 ? 'regel' : 'regels'} gekopieerd.`);
+  },
+  'x-row': el => {
+    const y = entryOf(el), l = y?.regels.at(Number(el.dataset.i));
+    if (!l) return;
+    return copyAs(lineCells(l, y.valuta).join('\t'), `Regel ${Number(el.dataset.i) + 1} gekopieerd.`);
+  },
+  // one value: on the clipboard, marked green, and the next value gets the focus so Enter copies that one
+  'x-cell': async el => {
+    await copyAs(el.dataset.v, `Gekopieerd: ${el.dataset.v}`);
+    copied.add(el.dataset.k); keepCopied();
+    el.classList.add('is-copied');
+    const all = [...(el.closest('.xb') || document).querySelectorAll('button.xc')];
+    const next = all.at(all.indexOf(el) + 1);
+    if (next) next.focus({ preventScroll: false });
   },
   'x-hand': (el, ctx) => {
     const y = entryOf(el), verkoop = el.dataset.kind === 'verkoop';
