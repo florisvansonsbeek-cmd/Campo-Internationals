@@ -211,6 +211,57 @@ li.is-bad .ho-h b{color:var(--warn)}
 .paper-pp>div{display:flex;flex-wrap:wrap;gap:10px}
 @media (max-width:640px){.paper-t th,.paper-t td{padding:6px 5px}.paper-t{font-size:12.5px}.paper-top{grid-template-columns:minmax(0,1fr)}.paper-top dd{text-align:left}.paper-band,.paper-top,.paper-to,.paper-sum,.paper-note,.paper-pp{padding-left:14px;padding-right:14px}.paper-t th:first-child,.paper-t td:first-child{padding-left:14px}.paper-t th:last-child,.paper-t td:last-child{padding-right:14px}}
 
+/* the packing slip and the invoice on Jan's own paper (as the pdf): letterhead, window, Campo's details, fields, lines, foot */
+.jp-two{display:grid;gap:14px}
+.paper.jp{padding:0;font-family:Arial,Helvetica,sans-serif;color:#000;font-size:12.5px;overflow:hidden;container-type:inline-size}
+.jp-kop{overflow:hidden;line-height:0}
+.jp-kop img{display:block;width:116.67%;max-width:none;height:auto;margin-left:-16.5%}
+.jp-top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;padding:10px 6% 0 14%}
+.jp-to{margin:22px 0 0;font-size:13.5px;line-height:1.35}
+.jp-co{font-size:10px;line-height:1.38}
+.jp-co p{margin:0 0 8px 62px}
+.jp-co dl{display:grid;grid-template-columns:56px auto;gap:0 6px;margin:0}
+.jp-co dt{text-align:right}
+.jp-co dd{margin:0;white-space:nowrap}
+.jp-head{display:flex;gap:16px;align-items:flex-start;justify-content:space-between;padding:26px 6% 0 9%}
+.jp-head dl{display:grid;grid-template-columns:auto auto;gap:3px 0;margin:0;font-size:12.5px}
+.jp-head dt{position:relative;font-weight:700;padding-right:22px}
+.jp-head dt::after{content:":";position:absolute;right:8px}
+.jp-head dd{margin:0}
+.jp-head h3{margin:0;font:700 22px/1 Arial,Helvetica,sans-serif;color:#000}
+.jp-t{width:100%;border-collapse:collapse;margin-top:18px;font-size:12px;table-layout:fixed}
+.jp-t th:first-child{width:24%}.jp-t th:nth-child(2){width:7%}.jp-t.is-slip th:last-child{width:20%}
+.jp-t.is-inv th:nth-child(4){width:11%}.jp-t.is-inv th:nth-child(5){width:12%}.jp-t.is-inv th:last-child{width:18%}
+.jp-t td:nth-child(3){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jp-t th{font-weight:700;text-align:left;vertical-align:bottom;padding:4px 8px 12px;line-height:1.25}
+.jp-t td{padding:3px 8px 4px}
+.jp-t th:first-child,.jp-t td:first-child{padding-left:9%}
+.jp-t th:last-child,.jp-t td:last-child{padding-right:5%}
+.jp-t .c{text-align:center}
+.jp-t th:nth-child(3),.jp-t td:nth-child(3){padding-left:16px}
+.jp-t .r{text-align:right;white-space:nowrap}
+.jp-sum{display:grid;grid-template-columns:auto auto;justify-content:end;gap:3px 40px;margin:16px 0 0;padding:0 5% 0 0;font-size:12px}
+.jp-sum dd{margin:0;text-align:right}
+.jp-sum .b{font-weight:700}
+.jp-sum .n{grid-column:1 / -1;font-size:11.5px}
+.jp-pay{margin:16px 9% 0;font-size:12.5px}
+.jp-pp{padding:18px 9% 0}
+.jp-pp>b{display:block;font-size:12.5px;margin-bottom:6px}
+.jp-pp>div{display:flex;flex-wrap:wrap;gap:10px}
+.jp-foot{display:grid;justify-items:center;gap:1px;margin:30px 0 18px;font-size:12px}
+.jp-foot span{justify-self:stretch;margin:0 11%;padding:1px 4px;background:#00cc00;color:#000;font-weight:700;font-size:max(8px,2.3cqw);white-space:nowrap;overflow:hidden;text-align:center;line-height:1.3}
+@media (max-width:640px){
+  .jp-top{grid-template-columns:minmax(0,1fr);padding:8px 14px 0}
+  .jp-co p{margin-left:0}.jp-co dl{grid-template-columns:auto auto;justify-content:start}.jp-co dt{text-align:left}
+  .jp-head{padding:16px 14px 0;flex-direction:column-reverse;gap:8px}
+  .jp-t{font-size:12px}.jp-t th,.jp-t td{padding-left:5px;padding-right:5px}.jp-t th:first-child,.jp-t td:first-child{padding-left:14px}.jp-t th:last-child,.jp-t td:last-child{padding-right:14px}
+  .jp-t.is-inv th:first-child,.jp-t.is-inv td:first-child{display:none}.jp-t.is-inv th:nth-child(2),.jp-t.is-inv td:nth-child(2){padding-left:14px;width:12%}
+  .jp-t.is-slip th:first-child{width:24%}.jp-t.is-slip th:nth-child(2){width:12%}.jp-t.is-slip th:last-child{width:22%}.jp-t.is-inv th:nth-child(4){width:14%}.jp-t.is-inv th:nth-child(5){width:19%}.jp-t.is-inv th:last-child{width:23%}
+  .jp-t th:nth-child(3),.jp-t td:nth-child(3){padding-left:8px}.jp-t td:nth-child(3){white-space:normal}.jp-sum{padding-right:14px}
+  .jp-sum{margin:12px 0 0}.jp-pay,.jp-pp{margin-left:14px;margin-right:14px;padding-left:0;padding-right:0}
+  .jp-foot span{margin:0 14px}
+}
+
 /* the plant passport: a label with the EU flag, A to D */
 .pp{width:200px;border:1.2px solid #1c2420;border-radius:2px;padding:8px 10px;background:#fff;font-size:12px;line-height:1.35}
 .pp-h{display:flex;gap:8px;align-items:center;margin-bottom:5px}
@@ -1274,7 +1325,9 @@ body.dnd-on,body.dnd-on *{cursor:grabbing!important;user-select:none!important;-
 .xb .tbwrap{border:1px solid var(--line);border-radius:5px}
 table.xbt{font-size:13px}
 table.xbt th,table.xbt td{white-space:nowrap}
-table.xbt td:nth-child(2){white-space:normal;min-width:160px}
+table.xbt td:first-child{white-space:normal;min-width:130px}
+table.xbt td:first-child small{display:block;font-size:11.5px;font-weight:400;color:var(--ink-3)}
+.xb-h dd small.xb-k{display:block;font-size:11.5px;font-weight:400;color:var(--ink-3)}
 table.xbt .kd{display:inline-block;padding:1px 7px;border-radius:4px;background:var(--paper-2);font-weight:700;font-variant-numeric:tabular-nums}
 table.xbt tfoot td{font-weight:600;color:var(--ink-2);border-bottom:0}
 table.xbt tr.xbt-t td{font-weight:700;color:var(--ink);border-top:2px solid var(--line-2)}

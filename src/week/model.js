@@ -3,14 +3,20 @@
 import { pool, rows, one, q, setting, log } from '../db.js';
 import { addDays, isoWeek, focusMonday, today, passed, r2, eurPrice, lineAmount, vatFor, sum, groupBy, cycleDays, batchNumber } from './util.js';
 
+// as on Jan's own packing slip (December 2026); Koppelingen → Op de pakbon en factuur changes them
 export const DEFAULT_COMPANY = {
   naam: 'Campo International B.V.', straat: 'Stoomweg 10', postcode: '2631 RR', plaats: 'Nootdorp', land: 'Nederland',
-  telefoon: '+31 (0)10 433 7640', email: 'info@campointernational.nl', kvk: '27226650', btw: 'NL007654194B01',
-  iban: '', bic: '', pp_b: 'NL-1234567', betaaltermijn: 14,
+  telefoon: '+31104337640', fax: '+31105217594', email: 'info@campointernational.nl', website: 'www.campointernational.nl',
+  bank: '0300001150', iban: 'NL55RABO0300001150', bic: 'RABONL2U', kvk: '27226650', btw: 'NL827328874B01',
+  pp_b: 'NL-4715 35486', betaaltermijn: 14,
 };
 export async function company() {
   const s = await setting('bedrijf', {});
-  return { ...DEFAULT_COMPANY, ...s, pp_b_voorbeeld: !s.pp_b };
+  const out = { ...DEFAULT_COMPANY };
+  // an empty field in the saved form falls back to Jan's own details
+  for (const [k, v] of Object.entries(s || {})) if (v !== '' && v != null) out[k] = v;
+  // the Naktuinbouw registration is B without the country code, as at the foot of Jan's slip
+  return { ...out, pp_b_voorbeeld: !out.pp_b || /1234567/.test(out.pp_b), naktuinbouw: String(out.pp_b || '').replace(/^[A-Z]{2}\s*-\s*/i, '').replace(/\s+/g, '') };
 }
 
 const fail = (msg, status = 400) => Object.assign(new Error(msg), { status });

@@ -1,5 +1,7 @@
-// The papers of the weekly rhythm as pdf: the packing slip that is also the invoice (with the plant passport on it),
+// The papers of the weekly rhythm as pdf: the packing slip and the invoice on Jan's own paper (the plant passports on
+// the packing slip),
 // and, for the demo, a supplier's commercial invoice with packing list as it comes from Costa Rica or Guatemala.
+import { readFileSync } from 'node:fs';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 // the standard PDF fonts only know Western European letters
@@ -45,98 +47,148 @@ function passport(page, k, x, y, p, extra) {
 }
 
 const nf = (loc, d) => new Intl.NumberFormat(loc, { minimumFractionDigits: d, maximumFractionDigits: d });
-const fmtDay = (d, loc) => new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${String(d).slice(0, 10)}T12:00:00`));
+// dates as on Jan's own slip: 04-12-2026
+export const dmy = d => (d ? String(d).slice(0, 10).split('-').reverse().join('-') : '');
 
-// doc: see mail.js slipDoc()
-export async function slipPdf(d) {
-  const L = d.L, loc = d.loc;
+// Jan's letterhead: the green bands with the globe, exactly where his own packing slip has them
+const KOP = readFileSync(new URL('./assets/campo-kop.jpg', import.meta.url));
+const BLACK = rgb(0, 0, 0), BRIGHT = rgb(0, 0.8, 0);
+const A4 = [595.28, 841.89];
+// what Jan's slip says at the foot and in the company block, per language (nl, en, de, fr)
+const HOUSE = {
+  nl: { voorwaarden: 'GOEDEREN GELEVERD ONDER ONZE ALGEMENE VOORWAARDEN', kwaliteit: 'EU Kwaliteit - NL', tel: 'Tel', fax: 'Fax', email: 'E-mail', web: 'Website', bank: 'Bank', iban: 'IBAN', bic: 'BIC', kvk: 'KvK', btw: 'BTW nr.' },
+  en: { voorwaarden: 'GOODS DELIVERED UNDER OUR GENERAL TERMS AND CONDITIONS', kwaliteit: 'EU Quality - NL', tel: 'Phone', fax: 'Fax', email: 'E-mail', web: 'Website', bank: 'Bank', iban: 'IBAN', bic: 'BIC', kvk: 'CoC', btw: 'VAT no.' },
+  de: { voorwaarden: 'WARE GELIEFERT ZU UNSEREN ALLGEMEINEN GESCHÄFTSBEDINGUNGEN', kwaliteit: 'EU-Qualität - NL', tel: 'Tel.', fax: 'Fax', email: 'E-Mail', web: 'Website', bank: 'Bank', iban: 'IBAN', bic: 'BIC', kvk: 'KvK', btw: 'USt-IdNr.' },
+  fr: { voorwaarden: 'MARCHANDISES LIVRÉES SELON NOS CONDITIONS GÉNÉRALES', kwaliteit: 'Qualité UE - NL', tel: 'Tél.', fax: 'Fax', email: 'E-mail', web: 'Site web', bank: 'Banque', iban: 'IBAN', bic: 'BIC', kvk: 'KvK', btw: 'N° TVA' },
+};
+
+// The packing slip and the invoice of one customer, both on Jan's own paper: first the packing slip (as on Jan's
+// example: packing slip number, order number, order date, delivery date, page; per line the order, the line, what it
+// is and how many; the plant passports under it), then the invoice in the same layout with the prices. Never the
+// number of boxes, never the dollar rate. d: see mail.js slipDoc(). With { pakbon: false } or { factuur: false } only
+// the other one (the packing slips to go with the goods, the invoices for the records).
+export async function slipPdf(d, { pakbon = true, factuur = true } = {}) {
   const pdf = await PDFDocument.create();
-  pdf.setTitle(`${L.title} ${d.nummer}`);
+  pdf.setTitle(`${pakbon && factuur ? `${d.L.slip} / ${d.L.invoice}` : pakbon ? d.L.slip : d.L.invoice} ${d.nummer}`);
   pdf.setAuthor(d.bedrijf.naam);
   pdf.setProducer('Campo desk');
   const f = await pdf.embedFont(StandardFonts.Helvetica), b = await pdf.embedFont(StandardFonts.HelveticaBold);
-  let page = pdf.addPage([595.28, 841.89]);
-  const k = kit(pdf, () => page, f, b);
-  const money = v => `€ ${nf(loc, 2).format(v)}`;
-  const unit = v => `€ ${nf(loc, 4).format(v)}`;
-  const num = v => new Intl.NumberFormat(loc).format(v);
-  const co = d.bedrijf;
-
-  const head = (first) => {
-    page.drawRectangle({ x: 0, y: 812, width: 595.28, height: 30, color: LEAF });
-    k.text('CAMPO', 48, 822, { size: 13, bold: true, color: PAPER });
-    k.text('International', 98, 822, { size: 11, color: rgb(0.85, 0.9, 0.86) });
-    k.right(`${L.title} ${d.nummer}`, 547, 822, { size: 9, color: rgb(0.85, 0.9, 0.86) });
-    if (!first) return 780;
-    [co.naam, co.straat, `${co.postcode} ${co.plaats}`, co.land].forEach((l, i) => k.text(l, 48, 786 - i * 13, { color: i ? SOFT : INK, bold: !i }));
-    k.text([co.telefoon, co.email].filter(Boolean).join(' · '), 48, 734, { color: SOFT, size: 8.5 });
-    k.text(L.title, 330, 786, { size: 15, bold: true, color: LEAF });
-    let y = 768;
-    const meta = [[L.nr, d.nummer, true], [L.date, fmtDay(d.datum, loc)], [L.due, fmtDay(d.vervaldatum, loc)], [L.delivery, `${fmtDay(d.maandag, loc)} (${L.week} ${d.week})`]];
-    if (d.klant.exact_code) meta.push([L.cust, d.klant.exact_code]);
-    for (const [a, v, bold] of meta) { k.text(a, 330, y, { color: SOFT, size: 9 }); k.right(v, 547, y, { bold, size: 9 }); y -= 13; }
-    k.text(L.to, 48, 704, { color: SOFT });
-    const to = [d.klant.naam, d.klant.contact, d.klant.adres, [d.klant.postcode, d.klant.plaats].filter(Boolean).join(' '), d.klant.landnaam].filter(Boolean);
-    to.forEach((l, i) => k.text(k.fit(l, 250), 48, 690 - i * 13, { bold: i === 0 }));
-    let low = 690 - (to.length - 1) * 13;
-    if (d.klant.btw_nummer) { low -= 13; k.text(`${L.vatno}: ${d.klant.btw_nummer}`, 48, low, { color: SOFT, size: 8.5 }); }
-    // the table starts below the address, however many lines it has (a customer abroad has a country and a VAT
-    // number): its top rule stays 12 points under the last line
-    return Math.min(612, low - 26);
-  };
-
-  // columns: boxes | pieces | description | batch | price | amount
-  const cols = { box: 48, pcs: 116, desc: 128, batch: 360, price: 482, amt: 547 };
-  const tableHead = y => {
-    k.hr(48, 547, y + 14, { t: 0.8, color: INK });
-    k.right(L.boxes, 80, y, { bold: true, size: 9 }); k.right(L.qty, cols.pcs + 4, y, { bold: true, size: 9 });
-    k.text(L.desc, cols.desc + 10, y, { bold: true, size: 9 }); k.text(L.batch, cols.batch, y, { bold: true, size: 9 });
-    k.right(L.price, cols.price, y, { bold: true, size: 9 }); k.right(L.amount, cols.amt, y, { bold: true, size: 9 });
-    k.hr(48, 547, y - 7);
-    return y - 22;
-  };
-  let y = tableHead(head(true));
-  for (const r of d.regels) {
-    if (y < 120) { page = pdf.addPage([595.28, 841.89]); y = tableHead(head(false) - 10); }
-    k.right(num(r.dozen), 80, y); k.right(num(r.stuks), cols.pcs + 4, y);
-    k.text(k.fit(r.omschrijving, cols.batch - cols.desc - 22), cols.desc + 10, y);
-    k.text(r.partij, cols.batch, y, { bold: true });
-    k.right(unit(r.prijs_eur), cols.price, y); k.right(money(r.bedrag), cols.amt, y);
-    if (r.sub) { k.text(k.fit(r.sub, cols.batch - cols.desc - 22, { size: 7.5 }), cols.desc + 10, y - 9, { size: 7.5, color: SOFT }); y -= 9; }
-    y -= 15;
-  }
-  k.hr(48, 547, y + 6);
-  const need = 150 + Math.ceil(d.paspoorten.length / 3) * 84;
-  if (y - need < 50) { page = pdf.addPage([595.28, 841.89]); y = head(false) - 10; }
-  y -= 12;
-  k.text(L.total, 360, y, { color: SOFT }); k.right(money(d.totaal), 547, y, { bold: true });
-  if (d.btw_pct > 0) {
-    y -= 14; k.text(`${L.vat} ${nf(loc, 0).format(d.btw_pct)}%`, 360, y, { color: SOFT }); k.right(money(d.btw_bedrag), 547, y);
-    y -= 14; k.text(L.inc, 360, y, { color: SOFT }); k.right(money(d.totaal_incl), 547, y, { bold: true });
-  } else { y -= 14; k.text(k.fit(d.btw_soort === 'export' ? L.export : L.reverse, 330, { size: 8.5 }), 217, y, { size: 8.5, color: SOFT }); }
-  k.text(`${L.totalBoxes}: ${num(d.dozen)} · ${L.qty.toLowerCase()}: ${num(d.stuks)}`, 48, y + (d.btw_pct > 0 ? 28 : 14), { color: SOFT, size: 8.5 });
-  y -= 26;
-  k.text(L.rateLine(d.week, nf(loc, 4).format(d.koers)), 48, y, { color: SOFT, size: 8.5 });
-  y -= 13;
-  k.text(k.fit(L.payLine(d.betaaltermijn, co.iban, d.nummer), 499, { size: 8.5 }), 48, y, { color: SOFT, size: 8.5 });
-  // plant passports, three in a row
-  y -= 26;
-  k.text(L.pp, 48, y, { bold: true, size: 9 });
-  y -= 82;
-  d.paspoorten.forEach((p, i) => {
-    const col = i % 3, row = Math.floor(i / 3);
-    passport(page, k, 48 + col * 172, y - row * 84, p, L.ppLocal);
-  });
-  const foot = [co.naam, co.kvk ? `KvK ${co.kvk}` : '', co.btw ? `Btw ${co.btw}` : '', co.iban ? `IBAN ${co.iban}` : ''].filter(Boolean).join(' · ');
-  for (const p of pdf.getPages()) p.drawText(ascii(foot), { x: 48, y: 30, size: 7.5, font: f, color: SOFT });
+  const kop = await pdf.embedJpg(KOP);
+  const fonts = { f, b, kop };
+  if (pakbon) drawDoc(pdf, fonts, d, 'pakbon');
+  if (factuur) drawDoc(pdf, fonts, d, 'factuur');
   return Buffer.from(await pdf.save());
+}
+
+function drawDoc(pdf, { f, b, kop }, d, soort) {
+  const L = d.L, loc = d.loc, co = d.bedrijf, H = HOUSE[d.taal] || HOUSE.en;
+  let page = null;
+  const k = kit(pdf, () => page, f, b);
+  const T = (s, x, y, o = {}) => k.text(s, x, y, { color: BLACK, ...o });
+  const R = (s, x, y, o = {}) => k.right(s, x, y, { color: BLACK, ...o });
+  const C = (s, x, y, o = {}) => T(s, x - k.width(s, o) / 2, y, o);
+  const num = v => new Intl.NumberFormat(loc).format(v);
+  const money = v => `€ ${nf(loc, 2).format(v)}`;
+  const unit = v => `€ ${new Intl.NumberFormat(loc, { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(v)}`;
+  const isSlip = soort === 'pakbon';
+
+  // the fields under the address, as on Jan's slip (the invoice adds its own; the customer's VAT number only where the
+  // VAT is reverse charged, where it has to be on the invoice)
+  const meta = isSlip
+    ? [[L.slipNr, d.nummer], [L.orderNr, d.ordernummer || L.later], [L.orderDate, dmy(d.orderdatum)], [L.deliveryDate, dmy(d.afleverdatum)]]
+    : [[L.nr, d.nummer], [L.date, dmy(d.datum)], [L.due, dmy(d.vervaldatum)], [L.orderNr, d.ordernummer || L.later], ...(d.klant.exact_code ? [[L.cust, d.klant.exact_code]] : []), ...(d.klant.btw_nummer && d.btw_soort === 'verlegd' ? [[L.yourVat, d.klant.btw_nummer]] : [])];
+  const labelW = Math.max(...[...meta.map(m => m[0]), L.page].map(s => k.width(s, { bold: true, size: 9 })));
+  const colon = Math.max(127.876, 53.25 + labelW + 6), val = colon + 7.874;
+  const metaBottom = 559.995 - meta.length * 14.25;              // the line "Pagina"
+  const tableTop = Math.min(476.745, metaBottom - 26.25);
+  const firstRow = tableTop - 30;
+  const BOTTOM = 80;                                              // above the green bar
+
+  const letterhead = (n, of, withHead = true) => {
+    page = pdf.addPage(A4);
+    page.drawImage(kop, { x: -98.25, y: 734.64, width: 694.5, height: 108.75 });
+    // Campo, top right: address, then the numbers with their label in front
+    [co.straat, `${co.postcode}  ${co.plaats}`, co.land].forEach((l, i) => l && T(l, 451.5, 718.555 - i * 9.75, { size: 7 }));
+    const nrs = [[H.tel, co.telefoon], [H.fax, co.fax], [H.email, co.email], [H.web, co.website], [H.bank, co.bank], [H.iban, co.iban], [H.bic, co.bic], [H.kvk, co.kvk], [H.btw, co.btw]].filter(([, v]) => v);
+    nrs.forEach(([l, v], i) => { R(l, 444.5, 683.305 - i * 9.75, { size: 7 }); T(v, 451.5, 683.305 - i * 9.75, { size: 7 }); });
+    // the customer, in the window
+    const to = [d.klant.adres, [d.klant.postcode, d.klant.plaats].filter(Boolean).join(' '), d.klant.landnaam].filter(Boolean);
+    T(k.fit(d.klant.naam, 300, { bold: true, size: 10 }), 83.25, 689.59, { bold: true, size: 10 });
+    to.forEach((l, i) => T(k.fit(l, 300, { size: 10 }), 83.25, 676.09 - i * 13.5, { size: 10 }));
+    // the fields, and the title on the right
+    [...meta, [L.page, `${n} / ${of}`]].forEach(([l, v], i) => {
+      const y = 559.995 - i * 14.25;
+      T(l, 53.25, y, { bold: true, size: 9 }); T(':', colon, y, { bold: true, size: 9 }); T(k.fit(v, 250, { size: 9 }), val, y, { size: 9 });
+    });
+    R(isSlip ? L.slip : L.invoice, 560.5, 555.91, { bold: true, size: 16 });
+    // the foot: the green bar with the terms, the quality mark and the Naktuinbouw number
+    page.drawRectangle({ x: 65.25, y: 49.252, width: 490.5, height: 15.638, color: BRIGHT });
+    let fs = 14;
+    while (fs > 8 && k.width(H.voorwaarden, { bold: true, size: fs }) > 480) fs -= 0.5;
+    C(H.voorwaarden, 310.5, 52.22 + (14 - fs) / 3, { bold: true, size: fs });
+    C(H.kwaliteit, 310.5, 39.495, { bold: true, size: 9 });
+    if (co.naktuinbouw) C(`Naktuinbouw ${co.naktuinbouw}`, 310.5, 29.442, { bold: true, size: 9 });
+    // the table head (not on a page with only the passports or the totals)
+    if (!withHead) return;
+    T(L.colOrder, 52.5, tableTop, { bold: true, size: 9 });
+    C(L.colLine, 133.9, tableTop, { bold: true, size: 9 });
+    T(L.desc, 179.25, tableTop, { bold: true, size: 9 });
+    if (isSlip) { R(L.qtyA, 558.75, tableTop - 1.5, { bold: true, size: 9 }); R(L.qtyB, 558.75, tableTop - 12.75, { bold: true, size: 9 }); }
+    else { R(L.qty, 415, tableTop, { bold: true, size: 9 }); R(L.price, 487, tableTop, { bold: true, size: 9 }); R(L.amount, 558.75, tableTop, { bold: true, size: 9 }); }
+  };
+
+  // first lay everything out (so every page knows how many there are), then draw page by page
+  const items = [];
+  let pg = 0, y = firstRow;
+  const put = (h, draw, row = false) => { if (y - h < BOTTOM && y !== firstRow) { pg++; y = firstRow; } items.push({ pg, y, draw, row }); y -= h; };
+  for (const r of d.regels) {
+    put(15.75, yy => {
+      T(d.ordernummer || '', 54, yy, { size: 9 });
+      C(String(r.regelnr), 133.9, yy, { size: 9 });
+      T(k.fit(r.omschrijving, isSlip ? 300 : 225, { size: 9 }), 179.25, yy, { size: 9 });
+      if (isSlip) R(num(r.stuks), 558.75, yy, { size: 9 });
+      else { R(num(r.stuks), 415, yy, { size: 9 }); R(r.prijs_eur == null ? '–' : unit(r.prijs_eur), 487, yy, { size: 9 }); R(r.bedrag == null ? '–' : money(r.bedrag), 558.75, yy, { size: 9 }); }
+    }, true);
+  }
+  if (!isSlip) {
+    // the totals under the amounts (kept together), then how to pay
+    const sums = [[L.total, money(d.totaal), !(d.btw_pct > 0)]];
+    if (d.btw_pct > 0) sums.push([`${L.vat} ${nf(loc, 0).format(d.btw_pct)}%`, money(d.btw_bedrag), false], [L.inc, money(d.totaal_incl), true]);
+    const note = d.btw_pct > 0 ? null : (d.btw_soort === 'export' ? L.export : L.reverse);
+    put(12 + sums.length * 14.25 + (note ? 14.25 : 0) + 14 + 14.25, yy => {
+      let t = yy - 12;
+      for (const [l, v, bold] of sums) { T(l, 380, t, { size: 9, bold }); R(v, 558.75, t, { size: 9, bold }); t -= 14.25; }
+      if (note) { R(k.fit(note, 380, { size: 8.5 }), 558.75, t, { size: 8.5 }); t -= 14.25; }
+      t -= 14;
+      T(k.fit(L.payLine(d.betaaltermijn, co.iban, d.nummer), 505, { size: 9 }), 53.25, t, { size: 9 });
+    });
+  } else if (d.paspoorten.length) {
+    // the plant passports: one per species and batch, three in a row; the heading stays with the first row
+    const rows = Math.ceil(d.paspoorten.length / 3);
+    for (let i = 0; i < rows; i++) {
+      const these = d.paspoorten.slice(i * 3, i * 3 + 3), first = i === 0;
+      put((first ? 30 : 0) + 84, yy => {
+        let top = yy;
+        if (first) { T(L.pp, 53.25, top - 18, { bold: true, size: 9 }); top -= 30; }
+        these.forEach((p, j) => passport(page, k, 53.25 + j * 172, top - 74, p, L.ppLocal));
+      });
+    }
+  }
+  const pages = pg + 1;
+  for (let n = 0; n < pages; n++) {
+    const mine = items.filter(x => x.pg === n);
+    letterhead(n + 1, pages, mine.some(x => x.row) || n === 0);
+    // a page without lines starts its passports or totals where the table would have started
+    const lift = mine.some(x => x.row) || n === 0 ? 0 : tableTop - firstRow + 12;
+    for (const it of mine) it.draw(it.y + lift);
+  }
 }
 
 // ---------------------------------------------------------------- the plant passport as a sticker, one per invoice
 // 100 × 50 mm, the size of most label printers. Left the passport of everything on the invoice, in its own frame as the
 // rules ask: EU flag, "Plant Passport", A the species, B Campo's registration, C the batch numbers, D the countries of
 // origin. As large as it fits: one species and one batch big, more of them smaller. Right, apart from it, for whom:
-// the customer, the invoice number, the week and how many boxes.
+// the customer, the invoice number and the week (never how many boxes).
 const MM = 72 / 25.4;
 export async function stickersPdf(docs, { week }) {
   const pdf = await PDFDocument.create();
@@ -200,7 +252,7 @@ export async function stickersPdf(docs, { week }) {
     k.text(k.fit(L.nr || 'Factuurnummer', wr, { size: 7 }), x, yr, { size: 7, color: SOFT }); yr -= 11;
     k.text(k.fit(d.nummer, wr, { bold: true, size: 10 }), x, yr, { bold: true, size: 10 }); yr -= 12;
     k.text(k.fit(`${cap(L.week || 'week')} ${d.week}`, wr, { size: 8 }), x, yr, { size: 8, color: SOFT });
-    k.text(k.fit(`${d.dozen} ${String(L.boxes || 'dozen').toLowerCase()}`, wr, { bold: true, size: 13 }), x, M + 13, { bold: true, size: 13 });
+    // never the number of boxes: only for whom it is
     k.text(k.fit(co.naam, wr, { size: 6.5 }), x, M + 2.5, { size: 6.5, color: SOFT });
   }
   if (!pdf.getPageCount()) pdf.addPage([W, H]);

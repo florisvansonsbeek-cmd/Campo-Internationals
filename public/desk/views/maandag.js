@@ -337,8 +337,8 @@ function inList(d) {
 }
 
 // ---------------------------------------------------------------- 4 packing slip and invoice, drafts in Outlook
-// The week's slips in one place: make them, what each comes to, print them all with a passport sticker per invoice, put
-// them in Outlook. A click on a customer folds his invoice open; his own page (approve him alone, the pdf, the mail, reopen) is
+// The week's slips in one place: make them, what each comes to, print the packing slips (to go with the goods) and the
+// invoices, a passport sticker per invoice, put them in Outlook. A click on a customer folds his invoice open; his own page (approve him alone, the pdf, the mail, reopen) is
 // one click further.
 function slipsStep(d, s, st) {
   if (!s) return '<p class="empty">De pakbonnen laden…</p>';
@@ -369,7 +369,7 @@ function slipsStep(d, s, st) {
         ${open ? `<div class="mslips-x">${paper ? `${slipPaper(paper)}<p class="mslips-f"><a class="btn btn-sm btn-line" href="#/pakbon/${x.klant_id}?maandag=${d.maandag}">${icon('file')}Pakbon openen</a></p>` : '<p class="empty">De factuur laden…</p>'}</div>` : ''}</li>`;
     }).join('')}</ul>
     <div class="mslips-t"><span class="small">Samen <b>${fNum(sum(list, x => x.dozen))}</b> dozen · <b>${d.koers ? money(sum(list, x => x.totaal)) : '–'}</b> excl. btw</span>
-      <span class="acts-row">${done.length ? `<a class="btn btn-sm btn-line" href="/api/week/weken/${d.maandag}/pakbonnen.pdf" target="_blank" rel="noopener">${icon('file')}Alles printen</a><a class="btn btn-sm btn-line" href="/api/week/weken/${d.maandag}/paspoorten.pdf" target="_blank" rel="noopener" title="Eén sticker per factuur (100 × 50 mm) met het plantenpaspoort van alles op die factuur, voor alle pakbonnen die akkoord zijn. Nu als pdf voor de printer; later rechtstreeks naar de stickerprinter.">${icon('tag')}Stickers plantenpaspoort</a>` : ''}${outlook && toOutlook.length ? `<button type="button" class="btn btn-sm btn-line" data-act="outlook-all">${icon('mail')}${toOutlook.length} in Outlook zetten</button>` : ''}</span></div>`;
+      <span class="acts-row">${done.length ? `<a class="btn btn-sm btn-line" href="/api/week/weken/${d.maandag}/pakbonnen.pdf?soort=pakbon" target="_blank" rel="noopener" title="Alle pakbonnen met de plantenpaspoorten, om met de goederen mee te geven">${icon('file')}Pakbonnen printen</a><a class="btn btn-sm btn-line" href="/api/week/weken/${d.maandag}/pakbonnen.pdf?soort=factuur" target="_blank" rel="noopener">${icon('file')}Facturen printen</a><a class="btn btn-sm btn-line" href="/api/week/weken/${d.maandag}/paspoorten.pdf" target="_blank" rel="noopener" title="Eén sticker per factuur (100 × 50 mm) met het plantenpaspoort van alles op die factuur, voor alle pakbonnen die akkoord zijn. Nu als pdf voor de printer; later rechtstreeks naar de stickerprinter.">${icon('tag')}Stickers plantenpaspoort</a>` : ''}${outlook && toOutlook.length ? `<button type="button" class="btn btn-sm btn-line" data-act="outlook-all">${icon('mail')}${toOutlook.length} in Outlook zetten</button>` : ''}</span></div>`;
 }
 
 // ---------------------------------------------------------------- 5 Exact: every entry as Exact holds it
@@ -387,13 +387,14 @@ function entry(y, kind, src) {
         <div><dt>Datum</dt><dd>${dmy(y.exact?.datum || y.datum)}</dd></div>
         <div><dt>${kind === 'verkoop' ? 'Debiteur' : 'Crediteur'}</dt><dd>${code ? h(code) : '<span class="t-bad">geen nummer</span>'} ${h(who)}</dd></div>
         <div><dt>Uw referentie</dt><dd>${h(kind === 'verkoop' ? y.nummer : `Batch ${y.nummer}`)}</dd></div>
-        <div><dt>Valuta</dt><dd>${cur}</dd></div></dl>
-      <div class="tbwrap"><table class="tb xbt"><thead><tr><th>Grootboek</th><th>Omschrijving</th><th class="r">Aantal</th><th class="r">Prijs</th><th class="r">Bedrag</th><th>Btw-code</th><th>Kostendrager</th></tr></thead><tbody>
-        ${y.regels.map(l => `<tr><td>${h(y.grootboek || '–')}</td><td>${h(l.omschrijving)}</td><td class="r num">${fNum(l.stuks)}</td><td class="r num">${unit(l.prijs, cur)}</td><td class="r num">${money(l.bedrag, cur)}</td><td>${y.btw_code ? h(y.btw_code) : '<span class="faint">–</span>'}</td><td><span class="kd">${h(l.kostendrager)}</span></td></tr>`).join('')}
+        <div><dt>Valuta</dt><dd>${cur}${y.koers ? `<small class="xb-k" title="De valuta verwerk je op maandag, met de koers van die maandag">koers maandag ${dmy(y.koersdag)}: 1 € = $ ${fKoers(y.koers)}</small>` : ''}</dd></div></dl>
+      <div class="tbwrap"><table class="tb xbt"><thead><tr><th>Artikelnummer</th><th class="r">Aantal</th><th class="r">Korting</th><th class="r">Netto prijs</th><th>Ontvangstdatum</th><th>Btw-code</th><th class="r">Totaalbedrag</th><th>Kostendrager</th></tr></thead><tbody>
+        ${y.regels.map(l => `<tr><td><b>${h(l.artikel || '–')}</b><small>${h(l.omschrijving)}</small></td><td class="r num">${fNum(l.stuks)}</td><td class="r num">${fNum(l.korting || 0)}%</td><td class="r num">${unit(l.prijs, cur)}</td>
+          <td class="num">${dmy(l.ontvangst)}</td><td>${l.btw_code ? h(l.btw_code) : '<span class="faint">–</span>'}</td><td class="r num">${money(l.bedrag, cur)}</td><td><span class="kd">${h(l.kostendrager)}</span></td></tr>`).join('')}
       </tbody><tfoot>
-        <tr><td colspan="4">Totaal${kind === 'verkoop' ? ' excl. btw' : ''}</td><td class="r num">${money(y.bedrag, cur)}</td><td colspan="2"></td></tr>
-        ${kind === 'verkoop' ? `<tr><td colspan="4">Btw ${y.btw_pct ? `${y.btw_pct}%` : y.btw_soort === 'verlegd' ? 'verlegd (0%)' : '0%, uitvoer'}</td><td class="r num">${money(y.btw)}</td><td colspan="2"></td></tr>
-        <tr class="xbt-t"><td colspan="4">Totaal</td><td class="r num">${money(y.totaal)}</td><td colspan="2"></td></tr>` : ''}
+        <tr><td colspan="6">Totaal${kind === 'verkoop' ? ' excl. btw' : ''}</td><td class="r num">${money(y.bedrag, cur)}</td><td></td></tr>
+        ${kind === 'verkoop' ? `<tr><td colspan="6">Btw ${y.btw_pct ? `${y.btw_pct}%` : y.btw_soort === 'verlegd' ? 'verlegd (0%)' : '0%, uitvoer'}</td><td class="r num">${money(y.btw)}</td><td></td></tr>
+        <tr class="xbt-t"><td colspan="6">Totaal</td><td class="r num">${money(y.totaal)}</td><td></td></tr>` : ''}
       </tfoot></table></div>
       ${back(y, kind)}${entryActs(y, kind, src)}
     </div></details></li>`;
@@ -438,7 +439,7 @@ function exactStep(d, s, x) {
     <div class="xw-top"><p class="small muted xw-src">${src}</p>${facts ? `<p class="xw-sum">${facts}</p>` : ''}</div>
     ${sec(`Facturen van week ${d.week}`, x.facturen, 'verkoop')}
     ${sec(`Inkooporders van week ${d.week}`, x.inkoop, 'inkoop')}
-    ${done.length ? `<p class="acts-row"><a class="btn btn-line" href="/api/week/weken/${d.maandag}/exact.xlsx">${icon('db')}Excel voor Exact</a>
+    ${done.length || shipped.length ? `<p class="acts-row"><a class="btn btn-line" href="/api/week/weken/${d.maandag}/exact.xlsx">${icon('db')}Excel voor Exact</a>
       ${open.length && !ex.kan ? `<button type="button" class="btn btn-ghost" data-act="exact-all">${icon('check')}Facturen met de hand in Exact gezet</button>` : ''}</p>
 ` : ''}`;
 }
@@ -1156,9 +1157,12 @@ export const actions = {
   'x-copy': el => {
     const y = entryOf(el), verkoop = el.dataset.kind === 'verkoop';
     if (!y) return;
-    const cur = verkoop ? 'EUR' : 'USD', nl = v => String(v ?? '').replace('.', ',');
-    return copy([verkoop ? `Klant\t${y.klant}\t${y.debiteur || ''}` : `Leverancier\t${y.leverancier}\t${y.crediteur || ''}`, `${verkoop ? 'Factuur' : 'Batch'}\t${y.nummer}\t${y.datum || ''}`,
-      `Omschrijving\tAantal\tPrijs ${cur}\tBedrag ${cur}\tKostendrager`, ...y.regels.map(l => [l.omschrijving, l.stuks, nl(l.prijs), nl(l.bedrag), l.kostendrager].join('\t'))].join('\n'));
+    const cur = y.valuta || (verkoop ? 'EUR' : 'USD'), nl = v => String(v ?? '').replace('.', ',');
+    // the lines as Jan enters them in Exact: article, how many, discount, net price, date of receipt, VAT code, total, cost unit
+    return copy([verkoop ? `Klant\t${y.klant}\t${y.debiteur || ''}` : `Leverancier\t${y.leverancier}\t${y.crediteur || ''}`, `${verkoop ? 'Factuur' : 'Batch'}\t${y.nummer}\t${dmy(y.datum)}`,
+      `Valuta\t${cur}${y.koers ? `\tkoers maandag ${dmy(y.koersdag)}: 1 euro = ${nl(y.koers)} dollar` : ''}`,
+      `Artikelnummer\tAantal\tKorting\tNetto prijs\tOntvangstdatum\tBtw-code\tTotaalbedrag\tKostendrager`,
+      ...y.regels.map(l => [l.artikel || '', l.stuks, `${l.korting || 0}%`, nl(l.prijs), dmy(l.ontvangst), l.btw_code || '', nl(l.bedrag), l.kostendrager].join('\t'))].join('\n'));
   },
   'x-hand': (el, ctx) => {
     const y = entryOf(el), verkoop = el.dataset.kind === 'verkoop';

@@ -11,7 +11,7 @@ import ExcelJS from 'exceljs';
 import { pool, one, rows, q, setting, setSetting, log } from './db.js';
 import { seal, unseal } from './outlook.js';
 import { slipDoc } from './week/mail.js';
-import { r2, sum, isoWeek, today, vatFor } from './week/util.js';
+import { r2, sum, isoWeek, today, vatFor, addDays } from './week/util.js';
 
 const BASE = () => String(process.env.EXACT_BASE || 'https://start.exactonline.nl').replace(/\/+$/, '');
 const configured = () => !!(process.env.EXACT_CLIENT_ID && process.env.EXACT_CLIENT_SECRET);
@@ -24,9 +24,14 @@ let lastError = null;
 export const EXACT_DEFAULTS = {
   dagboek_verkoop: '70', dagboek_inkoop: '60',
   gb_omzet_nl: '8000', gb_omzet_eu: '8100', gb_omzet_export: '8200', gb_inkoop: '7000',
-  btw_nl: '', btw_eu: '', btw_export: '', btw_inkoop: '',
+  // the VAT code Jan types in Exact: mostly 8. Another code per kind goes in at Koppelingen → Exact.
+  btw_nl: '8', btw_eu: '8', btw_export: '8', btw_inkoop: '8',
 };
-export async function exactSettings() { return { ...EXACT_DEFAULTS, ...(await setting('exact_instellingen', {})) }; }
+export async function exactSettings() {
+  const s = await setting('exact_instellingen', {}), out = { ...EXACT_DEFAULTS };
+  for (const [k, v] of Object.entries(s || {})) if (v !== '' && v != null) out[k] = v;
+  return out;
+}
 export async function saveExactSettings(v = {}) {
   const cur = await exactSettings(), out = { ...cur };
   for (const k of Object.keys(EXACT_DEFAULTS)) if (v[k] !== undefined) {
@@ -162,7 +167,7 @@ function lookups() {
 const ymd = v => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 const norm = v => String(v ?? '').trim().toUpperCase();
 async function purchaseLines(ids) {
-  const r = await rows(`SELECT r.partij_id, r.id, coalesce(r.verzonden, r.bevestigd, r.besteld, 0) * r.per_doos AS stuks, r.prijs_usd, d.naam, d.maat, d.soort
+  const r = await rows(`SELECT r.partij_id, r.id, coalesce(r.verzonden, r.bevestigd, r.besteld, 0) * r.per_doos AS stuks, r.prijs_usd, d.naam, d.maat, d.soort, d.code, d.exact_code
     FROM partij_regels r JOIN producten d ON d.id = r.product_id WHERE r.partij_id = ANY($1) ORDER BY d.naam, d.maat`, [ids]);
   return r.map(x => ({ ...x, bedrag: r2(x.stuks * Number(x.prijs_usd)) })).filter(x => x.stuks > 0);
 }
@@ -175,13 +180,13 @@ export async function deskBookings({ van = '2000-01-01', tot = '2100-01-01' } = 
     return { soort: 'verkoop', id: s.id, ref: s.nummer, key: norm(s.nummer), datum: ymd(s.datum), maandag: ymd(s.maandag), week: isoWeek(s.maandag).week, relatie_code: s.exact_code || null, relatie: s.klant, klant_id: s.klant_id,
       valuta: 'EUR', bedrag: r2(s.totaal), btw: r2(Number(s.totaal) * Number(s.btw_pct) / 100), exact: s.exact, exact_nummer: s.exact_nummer, kostendragers: kd };
   });
-  const ps = await rows(`SELECT p.id, p.nummer, p.maandag, p.verzonden_op, p.exact, p.exact_nummer, l.id AS leverancier_id, l.naam AS leverancier, l.exact_code
-    FROM partijen p JOIN leveranciers l ON l.id = p.leverancier_id WHERE p.verzonden_op IS NOT NULL AND p.verzonden_op <= now() AND p.maandag BETWEEN $1 AND $2 ORDER BY p.maandag, p.nummer, l.naam`, [van, tot]);
+  const ps = await rows(`SELECT p.id, p.nummer, p.maandag, p.verzonden_op, p.exact, p.exact_nummer, l.id AS leverancier_id, l.naam AS leverancier, l.exact_code, g.valuta
+    FROM partijen p JOIN leveranciers l ON l.id = p.leverancier_id LEFT JOIN regios g ON g.code = p.regio WHERE p.verzonden_op IS NOT NULL AND p.verzonden_op <= now() AND p.maandag BETWEEN $1 AND $2 ORDER BY p.maandag, p.nummer, l.naam`, [van, tot]);
   const pl = ps.length ? await purchaseLines(ps.map(p => p.id)) : [];
   const inkoop = ps.map(p => {
     const b = r2(sum(pl.filter(l => l.partij_id === p.id), l => l.bedrag));
     return { soort: 'inkoop', id: p.id, ref: p.nummer, key: `${p.nummer}|${norm(p.exact_code || p.leverancier)}`, datum: ymd(p.verzonden_op), maandag: ymd(p.maandag), week: isoWeek(p.maandag).week,
-      relatie_code: p.exact_code || null, relatie: p.leverancier, leverancier_id: p.leverancier_id, valuta: 'USD', bedrag: b, btw: 0, exact: p.exact, exact_nummer: p.exact_nummer, kostendragers: { [p.nummer]: b } };
+      relatie_code: p.exact_code || null, relatie: p.leverancier, leverancier_id: p.leverancier_id, valuta: p.valuta || 'USD', bedrag: b, btw: 0, exact: p.exact, exact_nummer: p.exact_nummer, kostendragers: { [p.nummer]: b } };
   });
   return { verkoop, inkoop };
 }
@@ -346,7 +351,9 @@ const FIELDS = {
   datum: ['factuurdatum', 'boekdatum', 'datum', 'entry date', 'date', 'invoice date'],
   relatie_code: ['debiteurnummer', 'debiteur', 'crediteurnummer', 'crediteur', 'relatiecode', 'code relatie', 'relatie code', 'account code', 'klantnummer', 'code'],
   relatie: ['relatie', 'naam relatie', 'debiteurnaam', 'crediteurnaam', 'account name', 'klant', 'naam'],
-  bedrag: ['bedrag excl btw', 'bedrag excl', 'bedrag', 'netto', 'amount', 'omzet', 'bedrag vv'],
+  bedrag: ['totaalbedrag', 'totaal bedrag', 'bedrag excl btw', 'bedrag excl', 'bedrag', 'amount', 'omzet', 'bedrag vv', 'netto'],
+  // the VAT code first, so that "Btw-code" is never read as the VAT amount
+  btw_code: ['btw code', 'btwcode', 'vat code', 'vatcode'],
   btw: ['btw bedrag', 'btw', 'vat amount', 'vat'],
   kostendrager: ['plantenpaspoortnummer kostendrager', 'kostendrager', 'cost unit', 'costunit'],
   aantal: ['hoeveelheid', 'aantal', 'quantity', 'qty'],
@@ -552,13 +559,17 @@ export async function exactCheck({ jaar = Number(today().slice(0, 4)), lezen = f
 }
 
 // ---------------------------------------------------------------- Maandag → Exact: the week as Exact holds it
-// The week's invoices and purchase orders as the entries the desk sends (journal, debtor or creditor, every line with
-// its general ledger account, VAT code and the batch as cost unit), with what Exact gave back next to it.
+// The week's invoices and purchase orders as Jan enters them in Exact: per line the article number, how many, the
+// discount (always 0%), the net price, the date of receipt (always the Sunday: the goods are in on Sunday), the VAT code
+// (mostly 8), the total and the cost unit (the supplier's batch number). The currency is done on Monday, with the rate
+// of that Monday. With what Exact gave back next to it.
+export const sundayOf = maandag => addDays(String(maandag).slice(0, 10), -1);
 export async function exactWeek(maandag) {
   const jaar = Number(String(maandag).slice(0, 4));
-  const [chk, st, can] = await Promise.all([exactCheck({ jaar }), exactSettings(), exactCan()]);
+  const [chk, st, can, wk] = await Promise.all([exactCheck({ jaar }), exactSettings(), exactCan(), one('SELECT koers FROM weken WHERE maandag = $1', [maandag])]);
+  const koers = wk?.koers == null ? null : Number(wk.koers), zondag = sundayOf(maandag);
   const sales = chk.verkoop.filter(x => x.maandag === maandag), buys = chk.inkoop.filter(x => x.maandag === maandag);
-  const sl = sales.length ? await rows(`SELECT r.pakbon_id, r.regelnr, r.partij, r.dozen, r.stuks, r.prijs_eur, r.bedrag, d.naam, d.maat, s.btw_pct, k.land
+  const sl = sales.length ? await rows(`SELECT r.pakbon_id, r.regelnr, r.partij, r.dozen, r.stuks, r.prijs_eur, r.bedrag, d.naam, d.maat, d.code, d.exact_code, s.btw_pct, s.koers, k.land
       FROM pakbon_regels r JOIN producten d ON d.id = r.product_id JOIN pakbonnen s ON s.id = r.pakbon_id JOIN klanten k ON k.id = s.klant_id
       WHERE r.pakbon_id = ANY($1) ORDER BY r.pakbon_id, r.regelnr`, [sales.map(x => x.id)]) : [];
   const pl = buys.length ? await purchaseLines(buys.map(x => x.id)) : [];
@@ -568,13 +579,16 @@ export async function exactWeek(maandag) {
   const facturen = sales.map(x => {
     const ls = sl.filter(l => l.pakbon_id === x.id);
     const pct = Number(ls[0]?.btw_pct ?? 0), soort = pct > 0 ? 'nl' : vatFor(ls[0]?.land).soort === 'nl' ? 'export' : vatFor(ls[0]?.land).soort;
+    const vat = VAT[soort] || '';
     return { id: x.id, nummer: x.ref, klant: x.relatie, klant_id: x.klant_id, debiteur: x.relatie_code, datum: x.datum, valuta: 'EUR', bedrag: x.bedrag, btw: x.btw, totaal: r2(x.bedrag + x.btw), btw_pct: pct,
-      status: x.status, verschillen: x.verschillen, exact: exactOf(x), dagboek: st.dagboek_verkoop, grootboek: GL[soort] || '', btw_code: VAT[soort] || '', btw_soort: soort,
-      regels: ls.map(l => ({ omschrijving: `${l.naam} ${l.maat}`, dozen: l.dozen, stuks: l.stuks, prijs: Number(l.prijs_eur), bedrag: Number(l.bedrag), kostendrager: l.partij })) };
+      status: x.status, verschillen: x.verschillen, exact: exactOf(x), dagboek: st.dagboek_verkoop, grootboek: GL[soort] || '', btw_code: vat, btw_soort: soort,
+      koers: ls[0]?.koers == null ? koers : Number(ls[0].koers), koersdag: maandag, ontvangst: zondag,
+      regels: ls.map(l => ({ artikel: l.exact_code || l.code, omschrijving: `${l.naam} ${l.maat}`, stuks: l.stuks, korting: 0, prijs: Number(l.prijs_eur), ontvangst: zondag, btw_code: vat, bedrag: Number(l.bedrag), kostendrager: l.partij })) };
   });
-  const inkoop = buys.map(x => ({ id: x.id, nummer: x.ref, leverancier: x.relatie, leverancier_id: x.leverancier_id, crediteur: x.relatie_code, datum: x.datum, valuta: 'USD', bedrag: x.bedrag,
+  const inkoop = buys.map(x => ({ id: x.id, nummer: x.ref, leverancier: x.relatie, leverancier_id: x.leverancier_id, crediteur: x.relatie_code, datum: x.datum, valuta: x.valuta, bedrag: x.bedrag,
     status: x.status, verschillen: x.verschillen, exact: exactOf(x), dagboek: st.dagboek_inkoop, grootboek: st.gb_inkoop || '', btw_code: st.btw_inkoop || '',
-    regels: pl.filter(l => l.partij_id === x.id).map(l => ({ omschrijving: `${l.naam} ${l.maat}`, stuks: l.stuks, prijs: Number(l.prijs_usd), bedrag: l.bedrag, kostendrager: x.ref })) }));
+    koers, koersdag: maandag, ontvangst: zondag,
+    regels: pl.filter(l => l.partij_id === x.id).map(l => ({ artikel: l.exact_code || l.code, omschrijving: `${l.naam} ${l.maat}`, stuks: l.stuks, korting: 0, prijs: Number(l.prijs_usd), ontvangst: zondag, btw_code: st.btw_inkoop || '', bedrag: l.bedrag, kostendrager: x.ref })) }));
   const samen = { ok: 0, verschil: 0, mist: 0, open: 0 };
   for (const y of [...facturen, ...inkoop]) samen[y.status] = (samen[y.status] || 0) + 1;
   return { maandag, bron: chk.bron, kan: can, gekoppeld: !!chk.status?.gekoppeld, demo: chk.bron === 'demo', gelezen: chk.gelezen || null, facturen, inkoop, samen };

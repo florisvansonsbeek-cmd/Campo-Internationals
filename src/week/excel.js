@@ -4,7 +4,7 @@
 import ExcelJS from 'exceljs';
 import { rows, one } from '../db.js';
 import { company } from './model.js';
-import { isoWeek, passed, r2, r4 } from './util.js';
+import { isoWeek, passed, r2, r4, vatFor } from './util.js';
 import { supplierStats } from './partners.js';
 import { routeOf, routeText } from './risk.js';
 
@@ -327,34 +327,44 @@ export async function sheetRows(partijId) {
 }
 
 // ---------------------------------------------------------------- the Excel for Exact, one week
-// Per sales line, in Jan's order: plant, size, how many, price per piece, plant passport number, customer, plant
-// passport number again (the cost unit). After that what Exact needs to put the lines on the right invoice.
-// The plant passport number is the batch number: year, week, region (264901), C on the passport.
+// Per line, in the order Jan enters it in Exact: article number, how many, discount (always 0%), net price, date of
+// receipt (the Sunday: the goods are in on Sunday), VAT code (mostly 8), total, cost unit (the supplier's batch
+// number). After that, grey, what tells where the line belongs. The sales lines on "Exact", the purchase orders of the
+// week on "Inkooporders"; the currency is done on Monday, with the rate of that Monday (on "Facturen" and per order).
 export async function exactWorkbook(maandag) {
-  const lines = await rows(`SELECT s.nummer AS factuur, s.datum, s.koers, s.btw_pct, k.naam AS klant, k.exact_code AS debiteur,
-      d.naam AS product, d.soort, d.maat, r.regelnr, r.stuks, r.prijs_eur, r.bedrag, r.partij
+  const { exactSettings } = await import('../exact.js');
+  const st = await exactSettings();
+  const lines = await rows(`SELECT s.nummer AS factuur, s.datum, s.koers, s.btw_pct, k.naam AS klant, k.exact_code AS debiteur, k.land,
+      d.naam AS product, d.soort, d.maat, d.code, d.exact_code, r.regelnr, r.stuks, r.prijs_eur, r.bedrag, r.partij
     FROM pakbonnen s JOIN pakbon_regels r ON r.pakbon_id = s.id JOIN klanten k ON k.id = s.klant_id JOIN producten d ON d.id = r.product_id
     WHERE s.maandag = $1 AND s.status = 'akkoord' ORDER BY s.nummer, r.regelnr`, [maandag]);
   const w = isoWeek(maandag);
+  const zondag = (() => { const d = xd(maandag); d.setUTCDate(d.getUTCDate() - 1); return d; })();
+  const vatCode = x => (Number(x.btw_pct) > 0 ? st.btw_nl : vatFor(x.land).soort === 'verlegd' ? st.btw_eu : st.btw_export);
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Campo desk';
   wb.created = new Date();
-  const ws = sheet(wb, 'Exact', [
-    { h: 'Plantensoort', k: 'plant', w: 38 }, { h: 'Grootte', k: 'maat', w: 10 }, { h: 'Hoeveelheid', k: 'stuks', w: 13, fmt: NUM.int },
-    { h: 'Prijs per eenheid', k: 'prijs', w: 17, fmt: NUM.eur4 }, { h: 'Plantenpaspoortnummer', k: 'pp', w: 25, center: true }, { h: 'Klant', k: 'klant', w: 30 },
-    { h: 'Plantenpaspoortnummer (kostendrager)', k: 'pp2', w: 25, center: true },
-    { h: 'Factuurnummer', k: 'factuur', w: 16, center: true }, { h: 'Factuurdatum', k: 'datum', w: 15, fmt: NUM.date, center: true }, { h: 'Debiteurnummer', k: 'debiteur', w: 17, center: true }, { h: 'Bedrag', k: 'bedrag', w: 13, fmt: NUM.eur },
+  const COLS = [
+    { h: 'Artikelnummer', k: 'artikel', w: 16 }, { h: 'Aantal', k: 'aantal', w: 10, fmt: NUM.int }, { h: 'Korting', k: 'korting', w: 9, fmt: NUM.pct, center: true },
+    { h: 'Netto prijs', k: 'prijs', w: 13, fmt: NUM.eur4 }, { h: 'Ontvangstdatum', k: 'ontvangst', w: 15, fmt: NUM.date, center: true }, { h: 'Btw-code', k: 'btw', w: 10, center: true },
+    { h: 'Totaalbedrag', k: 'bedrag', w: 14, fmt: NUM.eur }, { h: 'Kostendrager', k: 'kd', w: 14, center: true },
+  ];
+  const ws = sheet(wb, 'Exact', [...COLS,
+    { h: 'Factuurnummer', k: 'factuur', w: 16, center: true }, { h: 'Factuurdatum', k: 'datum', w: 15, fmt: NUM.date, center: true }, { h: 'Debiteurnummer', k: 'debiteur', w: 17, center: true },
+    { h: 'Klant', k: 'klant', w: 30 }, { h: 'Omschrijving', k: 'omschrijving', w: 30 },
   ]);
-  // what Jan asked for in the first seven columns; the rest is grey, it only tells Exact where the line belongs
-  for (let c = 8; c <= 11; c++) ws.getRow(1).getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF5F6963' } };
+  // what Jan enters in the first eight columns; the rest is grey, it only tells where the line belongs
+  const grey = (ws_, from, to) => { for (let c = from; c <= to; c++) ws_.getRow(1).getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF5F6963' } }; };
+  grey(ws, 9, 13);
   lines.forEach((x, i) => {
-    const n = i + 2, bedrag = Number(x.bedrag);
+    const n = i + 2;
     ws.addRow({
-      plant: `${x.product} (${x.soort})`, maat: x.maat, stuks: Number(x.stuks), prijs: Number(x.prijs_eur), pp: String(x.partij), klant: x.klant, pp2: String(x.partij),
-      factuur: x.factuur, datum: xd(x.datum), debiteur: x.debiteur || '', bedrag: f(`ROUND(C${n}*D${n},2)`, bedrag),
+      artikel: x.exact_code || x.code, aantal: Number(x.stuks), korting: 0, prijs: Number(x.prijs_eur), ontvangst: zondag, btw: vatCode(x),
+      bedrag: f(`ROUND(B${n}*D${n}*(1-C${n}),2)`, Number(x.bedrag)), kd: String(x.partij),
+      factuur: x.factuur, datum: xd(x.datum), debiteur: x.debiteur || '', klant: x.klant, omschrijving: `${x.product} ${x.maat}`,
     });
   });
-  ws.autoFilter = { from: 'A1', to: `K${Math.max(2, lines.length + 1)}` };
+  ws.autoFilter = { from: 'A1', to: `M${Math.max(2, lines.length + 1)}` };
   const print = { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:1' };   // A4, one page wide
   ws.pageSetup = { ...print };
 
@@ -373,7 +383,7 @@ export async function exactWorkbook(maandag) {
     const excl = r2(mine.reduce((t, l) => t + Number(l.bedrag), 0)), pct = Number(x.btw_pct || 0) / 100, btw = r2(excl * pct);
     wf.addRow({
       factuur: x.factuur, datum: xd(x.datum), klant: x.klant, debiteur: x.debiteur || '',
-      regels: f(`COUNTIF(Exact!$H$2:$H$${last},A${n})`, mine.length), excl: f(`SUMIF(Exact!$H$2:$H$${last},A${n},Exact!$K$2:$K$${last})`, excl),
+      regels: f(`COUNTIF(Exact!$I$2:$I$${last},A${n})`, mine.length), excl: f(`SUMIF(Exact!$I$2:$I$${last},A${n},Exact!$G$2:$G$${last})`, excl),
       pct, btw: f(`ROUND(F${n}*G${n},2)`, btw), incl: f(`F${n}+H${n}`, r2(excl + btw)), valuta: 'EUR', koers: x.koers == null ? null : Number(x.koers),
     });
   });
@@ -388,17 +398,45 @@ export async function exactWorkbook(maandag) {
     tot.eachCell(c => { c.border = { top: { style: 'thin', color: { argb: 'FF1F5138' } } }; });
   }
 
+  // the purchase orders of the week (from the shipping papers), in the same columns, in the supplier's currency
+  const buys = await rows(`SELECT p.nummer, p.verzonden_op, l.naam AS leverancier, l.exact_code AS crediteur, coalesce(g.valuta, 'USD') AS valuta, wk.koers,
+      d.naam AS product, d.maat, d.code, d.exact_code, coalesce(r.verzonden, r.bevestigd, r.besteld, 0) * r.per_doos AS stuks, r.prijs_usd
+    FROM partijen p JOIN leveranciers l ON l.id = p.leverancier_id LEFT JOIN regios g ON g.code = p.regio LEFT JOIN weken wk ON wk.maandag = p.maandag
+    JOIN partij_regels r ON r.partij_id = p.id JOIN producten d ON d.id = r.product_id
+    WHERE p.maandag = $1 AND p.verzonden_op IS NOT NULL AND p.verzonden_op <= now() ORDER BY p.nummer, l.naam, d.naam, d.maat`, [maandag]);
+  const bl = buys.filter(x => Number(x.stuks) > 0);
+  if (bl.length) {
+    const wi = sheet(wb, 'Inkooporders', [...COLS.map(c => (c.k === 'prijs' ? { ...c, fmt: '0.0000' } : c.k === 'bedrag' ? { ...c, fmt: '#,##0.00' } : c)),
+      { h: 'Leverancier', k: 'leverancier', w: 28 }, { h: 'Crediteurnummer', k: 'crediteur', w: 17, center: true }, { h: 'Valuta', k: 'valuta', w: 8, center: true },
+      { h: '1 euro = dollar (maandag)', k: 'koers', w: 15, fmt: NUM.koers }, { h: 'Omschrijving', k: 'omschrijving', w: 30 },
+    ]);
+    grey(wi, 9, 13);
+    bl.forEach((x, i) => {
+      const n = i + 2, b = r2(Number(x.stuks) * Number(x.prijs_usd));
+      wi.addRow({
+        artikel: x.exact_code || x.code, aantal: Number(x.stuks), korting: 0, prijs: Number(x.prijs_usd), ontvangst: zondag, btw: st.btw_inkoop,
+        bedrag: f(`ROUND(B${n}*D${n}*(1-C${n}),2)`, b), kd: String(x.nummer),
+        leverancier: x.leverancier, crediteur: x.crediteur || '', valuta: x.valuta, koers: x.koers == null ? null : Number(x.koers), omschrijving: `${x.product} ${x.maat}`,
+      });
+    });
+    wi.autoFilter = { from: 'A1', to: `M${bl.length + 1}` };
+    wi.pageSetup = { ...print };
+  }
+
   const wu = wb.addWorksheet('Uitleg');
   wu.columns = [{ width: 30 }, { width: 90 }];
   const note = [
     ['Week', `Week ${w.week} van ${w.jaar}, maandag ${String(maandag).split('-').reverse().join('-')}`],
-    ['Waar het vandaan komt', 'De pakbonnen die akkoord zijn in de Campo desk. Elke regel is een regel op de factuur.'],
-    ['Plantensoort', 'Het artikel en de botanische naam (A op het plantenpaspoort).'],
-    ['Hoeveelheid', 'Stuks (dozen maal stuks per doos).'],
-    ['Prijs per eenheid', 'Euro per stuk: de dollarprijs omgerekend met de koers van deze week (staat bij Facturen).'],
-    ['Plantenpaspoortnummer', 'Het batchnummer: jaar, week, regio (264901 = 2026, week 49, regio 01). C op het plantenpaspoort.'],
-    ['Plantenpaspoortnummer (kostendrager)', 'Hetzelfde nummer, als kostendrager in Exact. Zo telt Exact per regio en per week wat erin en eruit gaat.'],
-    ['Grijze kolommen', 'Factuurnummer, datum, debiteur en bedrag: alleen om de regels op de juiste factuur te zetten.'],
+    ['Waar het vandaan komt', 'Blad Exact: de pakbonnen die akkoord zijn in de Campo desk, elke regel een regel op de factuur. Blad Inkooporders: de zendingen van de week met hun verzendbewijs.'],
+    ['Artikelnummer', 'Het artikelnummer van de plant in Exact.'],
+    ['Aantal', 'Stuks.'],
+    ['Korting', 'Altijd 0%.'],
+    ['Netto prijs', 'Per stuk. Facturen in euro: de dollarprijs omgerekend met de koers van maandag (staat bij Facturen). Inkooporders in de valuta van de leverancier; de koers is die van maandag.'],
+    ['Ontvangstdatum', 'Altijd de zondag: dan is alles binnen. De valuta verwerk je op maandag, met de koers van die maandag.'],
+    ['Btw-code', `Meestal 8. Per soort aan te passen bij Koppelingen → Exact (nu: 9% ${st.btw_nl}, verlegd ${st.btw_eu}, export ${st.btw_export}, inkoop ${st.btw_inkoop}).`],
+    ['Totaalbedrag', 'Aantal maal netto prijs (een formule).'],
+    ['Kostendrager', 'Het batchnummer van de leverancier: jaar, week, regio (264901 = 2026, week 49, regio 01). Ook C op het plantenpaspoort.'],
+    ['Grijze kolommen', 'Alleen om de regels op de juiste factuur of inkooporder te zetten.'],
   ];
   note.forEach(([a, b], i) => { const r = wu.getRow(i + 1); r.getCell(1).value = a; r.getCell(2).value = b; r.getCell(1).font = { ...FONT, bold: true }; r.getCell(2).font = FONT; r.getCell(2).alignment = { wrapText: true, vertical: 'top' }; });
   return { wb, naam: `Exact week ${w.week} ${w.jaar}.xlsx`, regels: lines.length, facturen: inv.length };

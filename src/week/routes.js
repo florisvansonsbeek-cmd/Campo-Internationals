@@ -8,7 +8,7 @@ import {
   weekData, syncProposal, setAllocation, resetAllocation, setRate, countBoxes, uncount, approveSlips, reopenSlip, markSlipsExact, markPartijExact,
   orderBook, addOrder, copyPrevious, placeOrders, updateLine, setStage, updatePartij, overview, badges, company, DEFAULT_COMPANY, weekTasks, deviations, proposeBatchNumber, markArrived, excludeCustomer, markChecked,
   moveBoxes, moveMany, setShare, addWeekCustomer, removeWeekCustomer, addLine, removeLine, lockOf, setLock, giveFree, redoFrom, addDelivery } from './model.js';
-import { slipDoc, slipPdfById, slipConcept } from './mail.js';
+import { slipDoc, slipPdfById, slipConcept, orderDate, countryName, slipLang } from './mail.js';
 import { customerList, customerDetail, yearData } from './stats.js';
 import { yearWorkbook, sheetRows } from './excel.js';
 import { readShipping, matchProduct } from './read.js';
@@ -550,10 +550,13 @@ week.get('/pakbonnen/klant/:klant', wrap(async (req, res) => {
   const k = d.K.get(kid);
   const pass = new Map();
   for (const l of s.regels) { const key = `${l.soort}|${l.partij}`; if (!pass.has(key)) pass.set(key, { a: l.soort, b: co.pp_b, c: l.partij, d: l.herkomst || '' }); }
+  const datum = today() < m ? m : today();
+  const slipRow = s.pakbon ? await one('SELECT ordernummer FROM pakbonnen WHERE id = $1', [s.pakbon.id]) : null;
   res.json({
-    live: true, status: s.status, reden: s.reden, klant_id: kid, nummer: s.pakbon ? s.pakbon.nummer : null, datum: today() < m ? m : today(), maandag: m, week: d.week, koers: d.koers, bedrijf: co,
-    klant: { naam: k.naam, contact: k.contact, adres: k.adres, postcode: k.postcode, plaats: k.plaats, land: k.land, btw_nummer: k.btw_nummer, exact_code: k.exact_code, email: k.factuur_email || k.email },
-    regels: s.regels.map(l => ({ dozen: l.dozen, stuks: l.stuks, omschrijving: `${l.product} ${l.maat}`, sub: l.soort, partij: l.partij, prijs_usd: l.prijs_usd, prijs_eur: l.prijs_eur, bedrag: l.bedrag, door: l.door })),
+    live: true, status: s.status, reden: s.reden, klant_id: kid, nummer: s.pakbon ? s.pakbon.nummer : null, ordernummer: slipRow?.ordernummer || null, orderdatum: await orderDate(m, kid, datum), afleverdatum: datum,
+    datum, vervaldatum: addDays(datum, Number(k.betaaltermijn || co.betaaltermijn || 14)), maandag: m, week: d.week, koers: d.koers, bedrijf: co,
+    klant: { naam: k.naam, contact: k.contact, adres: k.adres, postcode: k.postcode, plaats: k.plaats, land: k.land, landnaam: countryName(k.land, slipLang(k.taal)), btw_nummer: k.btw_nummer, exact_code: k.exact_code, email: k.factuur_email || k.email },
+    regels: s.regels.map((l, i) => ({ regelnr: i + 1, dozen: l.dozen, stuks: l.stuks, omschrijving: `${l.product} ${l.maat}`, sub: l.soort, partij: l.partij, prijs_usd: l.prijs_usd, prijs_eur: l.prijs_eur, bedrag: l.bedrag, door: l.door })),
     dozen: s.dozen, stuks: s.stuks, totaal: s.totaal, btw_pct: s.btw.pct, btw_bedrag: s.btw_bedrag, totaal_incl: r2(s.totaal + s.btw_bedrag), btw_soort: s.btw.soort, paspoorten: [...pass.values()],
     betaaltermijn: k.betaaltermijn, email: s.email, outlook: await outlookState(),
   });
@@ -599,29 +602,34 @@ week.post('/pakbonnen/exact', wrap(async (req, res) => {
     async () => ({ aantal: aantal = await markSlipsExact(ids, who(req), { terug: !!req.body?.terug, nummer: req.body?.nummer ? String(req.body.nummer).slice(0, 40) : null }) }), 'exact');
   res.json({ ok: true, aantal });
 }));
+// ?soort=pakbon or factuur for only one of the two; without it the packing slip and then the invoice
+const whichDocs = soort => (soort === 'pakbon' ? { pakbon: true, factuur: false } : soort === 'factuur' ? { pakbon: false, factuur: true } : { pakbon: true, factuur: true });
+const docsName = soort => (soort === 'pakbon' ? 'Pakbon' : soort === 'factuur' ? 'Factuur' : 'Pakbon en factuur');
 week.get('/pakbonnen/:id/pdf', wrap(async (req, res) => {
-  const out = await slipPdfById(int(req.params.id));
+  const out = await slipPdfById(int(req.params.id), whichDocs(req.query.soort));
   if (!out) return res.status(404).send('Niet gevonden');
   res.removeHeader('Content-Security-Policy');
   res.set('Content-Type', 'application/pdf');
-  res.set('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="Pakbon ${out.doc.nummer}.pdf"`);
+  res.set('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="${docsName(req.query.soort)} ${out.doc.nummer}.pdf"`);
   res.send(out.pdf);
 }));
-// every approved slip of the week in one pdf, to print on Monday morning
+// every approved slip of the week in one pdf, to print on Monday morning: the packing slips to go with the goods
+// (?soort=pakbon), the invoices (?soort=factuur), or both per customer
 week.get('/weken/:maandag/pakbonnen.pdf', wrap(async (req, res) => {
   if (!isMonday(req.params.maandag)) return res.status(400).send('Geen maandag');
   const ids = (await rows(`SELECT p.id FROM pakbonnen p JOIN klanten k ON k.id = p.klant_id WHERE p.maandag = $1 AND p.status = 'akkoord' ORDER BY k.naam`, [req.params.maandag])).map(r => r.id);
   if (!ids.length) return res.status(404).send('Er zijn deze week nog geen pakbonnen akkoord.');
   const all = await PDFDocument.create();
   for (const id of ids) {
-    const one_ = await slipPdfById(id);
+    const one_ = await slipPdfById(id, whichDocs(req.query.soort));
     const src = await PDFDocument.load(one_.pdf);
     for (const pg of await all.copyPages(src, src.getPageIndices())) all.addPage(pg);
   }
-  await q('UPDATE pakbonnen SET gedrukt_op = now() WHERE id = ANY($1)', [ids]);
+  if (req.query.soort !== 'factuur') await q('UPDATE pakbonnen SET gedrukt_op = now() WHERE id = ANY($1)', [ids]);
+  const w = isoWeek(req.params.maandag).week;
   res.removeHeader('Content-Security-Policy');
   res.set('Content-Type', 'application/pdf');
-  res.set('Content-Disposition', `inline; filename="Pakbonnen week ${isoWeek(req.params.maandag).week}.pdf"`);
+  res.set('Content-Disposition', `inline; filename="${req.query.soort === 'factuur' ? 'Facturen' : req.query.soort === 'pakbon' ? 'Pakbonnen' : 'Pakbonnen en facturen'} week ${w}.pdf"`);
   res.send(Buffer.from(await all.save()));
 }));
 // the plant passports of the week as stickers: one per invoice (every approved slip), with the passport of all that is
@@ -750,8 +758,10 @@ week.get('/instellingen', wrap(async (req, res) => {
 }));
 week.patch('/instellingen', wrap(async (req, res) => {
   const b = req.body || {}, cur = await setting('bedrijf', {}), out = { ...cur };
-  for (const k of ['naam', 'straat', 'postcode', 'plaats', 'land', 'telefoon', 'email', 'kvk', 'btw', 'iban', 'bic', 'pp_b']) if (k in b) out[k] = String(b[k] ?? '').trim().slice(0, 120);
-  if (out.pp_b && !/^[A-Z]{2}-?[A-Z0-9]{3,20}$/i.test(out.pp_b)) return res.status(400).json({ fout: 'Het registratienummer (B) begint met de landcode, bijvoorbeeld NL-1234567.', velden: { pp_b: 'Bijvoorbeeld NL-1234567.' } });
+  for (const k of ['naam', 'straat', 'postcode', 'plaats', 'land', 'telefoon', 'fax', 'email', 'website', 'kvk', 'btw', 'bank', 'iban', 'bic', 'pp_b']) if (k in b) out[k] = String(b[k] ?? '').trim().replace(/\s+/g, ' ').slice(0, 120);
+  // B as Jan writes it: the country code, a dash, the number (spaces in the number may stay: NL-4715 35486)
+  if (out.pp_b) out.pp_b = out.pp_b.replace(/^([A-Z]{2})\s*-?\s*/i, (m, c) => `${c.toUpperCase()}-`);
+  if (out.pp_b && !/^[A-Z]{2}-[A-Z0-9][A-Z0-9 ]{2,24}$/i.test(out.pp_b)) return res.status(400).json({ fout: 'Het registratienummer (B) begint met de landcode, bijvoorbeeld NL-4715 35486.', velden: { pp_b: 'Bijvoorbeeld NL-4715 35486.' } });
   if (out.iban && !/^[A-Z]{2}\d{2}[A-Z0-9 ]{10,30}$/i.test(out.iban)) return res.status(400).json({ fout: 'Dit lijkt geen IBAN.', velden: { iban: 'Bijvoorbeeld NL12 RABO 0123 4567 89.' } });
   if ('betaaltermijn' in b) { const n = Number(b.betaaltermijn); if (Number.isInteger(n) && n >= 0 && n <= 120) out.betaaltermijn = n; }
   for (const k of Object.keys(out)) if (out[k] === '') delete out[k];

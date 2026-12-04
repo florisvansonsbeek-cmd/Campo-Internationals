@@ -24,11 +24,11 @@ function outlookPanel(o) {
 
 function slipPanel(b) {
   return `<section class="panel" id="pakbon"><header><h2>Op de pakbon en factuur</h2>${b.pp_b_voorbeeld || !b.iban ? '<span class="chip wait">nog aanvullen</span>' : `<span class="chip ok">${icon('check')}compleet</span>`}</header><div class="body stack">
-    <p class="small muted">Dit staat op elke pakbon. B is Campo’s registratienummer voor het plantenpaspoort; C is het batchnummer (jaar, week, regio: 264901), A en D komen uit de zending.</p>
+    <p class="small muted">Dit staat rechtsboven op elke pakbon en factuur, zoals op Jans eigen pakbon. B is Campo’s registratienummer voor het plantenpaspoort (onderaan als Naktuinbouw); C is het batchnummer (jaar, week, regio: 264901), A en D komen uit de zending.</p>
     <form data-form="bedrijf" class="form">
       ${field('pp_b', 'Plantenpaspoort B: registratienummer', b.pp_b_voorbeeld ? '' : b.pp_b, { hint: b.pp_b_voorbeeld ? `Nu staat er een voorbeeld: ${b.pp_b}` : 'Begint met NL-' })}
-      ${field('iban', 'IBAN op de factuur', b.iban)}${field('naam', 'Bedrijfsnaam', b.naam)}${field('straat', 'Straat', b.straat)}${field('postcode', 'Postcode', b.postcode)}${field('plaats', 'Plaats', b.plaats)}
-      ${field('telefoon', 'Telefoon', b.telefoon)}${field('email', 'E-mail', b.email)}${field('kvk', 'KvK', b.kvk)}${field('btw', 'Btw-nummer', b.btw)}${field('betaaltermijn', 'Standaard betaaltermijn (dagen)', b.betaaltermijn, { type: 'number' })}
+      ${field('iban', 'IBAN', b.iban)}${field('bic', 'BIC', b.bic)}${field('bank', 'Bank (rekeningnummer)', b.bank)}${field('naam', 'Bedrijfsnaam', b.naam)}${field('straat', 'Straat', b.straat)}${field('postcode', 'Postcode', b.postcode)}${field('plaats', 'Plaats', b.plaats)}
+      ${field('telefoon', 'Telefoon', b.telefoon)}${field('fax', 'Fax', b.fax)}${field('email', 'E-mail', b.email)}${field('website', 'Website', b.website)}${field('kvk', 'KvK', b.kvk)}${field('btw', 'Btw-nummer', b.btw)}${field('betaaltermijn', 'Standaard betaaltermijn (dagen)', b.betaaltermijn, { type: 'number' })}
       <p class="wide"><button class="btn btn-leaf" type="submit">Opslaan</button></p>
     </form></div></section>`;
 }

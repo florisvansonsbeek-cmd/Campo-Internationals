@@ -1,8 +1,8 @@
-// One packing slip that is also the invoice, with the plant passport on it: the paper as the customer sees it, what Jan
+// One customer's packing slip and invoice (one number), with the plant passports on the packing slip: the papers as the customer sees them, what Jan
 // does next (approve, the pdf, the mail, reopen) and the buttons for that. It is shown on one page only, the slip itself
 // (#/pakbon/klant, under Maandag step 4). Whether it is in Exact shows here too; putting it in is Maandag step 5.
 import { api, h, icon, fNum, toast, dialog } from './core.js';
-import { dLong, dShort, dayTime, fKoers, fEur2, fEurUnit, fUsdUnit, passportHtml } from './wk.js';
+import { dayTime, fKoers, fEur2, fUsdUnit, passportHtml } from './wk.js';
 
 export const VAT = { nl: 'Btw 9%', verlegd: 'Btw verlegd', export: 'Export' };
 
@@ -16,25 +16,43 @@ export function slipStatus(s) {
   return out.join('');
 }
 
-// the slip as the customer gets it: company, customer, lines with the batch, totals and the plant passport
-export function slipPaper(x) {
-  const co = x.bedrijf;
-  return `<article class="paper" aria-label="Pakbon en factuur">
-    <div class="paper-band"><b>CAMPO</b> International<span>PAKBON EN FACTUUR ${h(x.nummer || '')}</span></div>
-    <div class="paper-top">
-      <div><b>${h(co.naam)}</b><br>${h(co.straat)}<br>${h(co.postcode)} ${h(co.plaats)}<br><small>${h(co.telefoon)} · ${h(co.email)}</small></div>
-      <dl><dt>Factuurnummer</dt><dd><b>${h(x.nummer || 'volgt bij akkoord')}</b></dd><dt>Datum</dt><dd>${h(dLong(x.datum))}</dd><dt>Levering</dt><dd>${h(dShort(x.maandag))} (week ${x.week})</dd>${x.klant.exact_code ? `<dt>Klantnummer</dt><dd>${h(x.klant.exact_code)}</dd>` : ''}</dl>
+// The packing slip and the invoice as the customer gets them, on Jan's own paper (the same as the pdf): the letterhead,
+// the customer in the window, Campo's details on the right, the fields, the lines, the plant passports on the packing
+// slip and the foot. Never the number of boxes, never the dollar rate.
+const dmy = s => (s ? String(s).slice(0, 10).split('-').reverse().join('-') : '');
+const unitEur = v => (v == null ? '–' : `€ ${new Intl.NumberFormat('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(Number(v))}`);
+function janPaper(x, soort) {
+  const co = x.bedrijf || {}, slip = soort === 'pakbon', later = 'volgt bij akkoord';
+  const meta = slip
+    ? [['Pakbonnummer', x.nummer || later], ['Ordernummer', x.ordernummer || later], ['Orderdatum', dmy(x.orderdatum)], ['Afleverdatum', dmy(x.afleverdatum || x.datum)], ['Pagina', '1 / 1']]
+    : [['Factuurnummer', x.nummer || later], ['Factuurdatum', dmy(x.datum)], ['Vervaldatum', dmy(x.vervaldatum)], ['Ordernummer', x.ordernummer || later],
+      ...(x.klant.exact_code ? [['Klantnummer', x.klant.exact_code]] : []), ...(x.klant.btw_nummer && x.btw_soort === 'verlegd' ? [['Uw btw-nummer', x.klant.btw_nummer]] : []), ['Pagina', '1 / 1']];
+  const nrs = [['Tel', co.telefoon], ['Fax', co.fax], ['E-mail', co.email], ['Website', co.website], ['Bank', co.bank], ['IBAN', co.iban], ['BIC', co.bic], ['KvK', co.kvk], ['BTW nr.', co.btw]].filter(([, v]) => v);
+  const to = [x.klant.adres, [x.klant.postcode, x.klant.plaats].filter(Boolean).join(' '), x.klant.landnaam].filter(Boolean);
+  const order = h(x.ordernummer || '');
+  const rows = x.regels.map((r, i) => `<tr><td>${order}</td><td class="c">${r.regelnr || i + 1}</td><td title="${h(r.omschrijving)}">${h(r.omschrijving)}</td>${slip ? `<td class="r">${fNum(r.stuks)}</td>`
+    : `<td class="r">${fNum(r.stuks)}</td><td class="r" title="${fUsdUnit(r.prijs_usd)} / ${fKoers(x.koers)}">${unitEur(r.prijs_eur)}</td><td class="r">${r.bedrag == null ? '–' : fEur2(r.bedrag)}</td>`}</tr>`).join('');
+  const sums = slip ? '' : `<dl class="jp-sum"><dt${x.btw_pct > 0 ? '' : ' class="b"'}>Totaal excl. btw</dt><dd${x.btw_pct > 0 ? '' : ' class="b"'}>${x.koers ? fEur2(x.totaal) : '–'}</dd>
+      ${x.btw_pct > 0 ? `<dt>Btw ${fNum(x.btw_pct)}%</dt><dd>${x.koers ? fEur2(x.btw_bedrag) : '–'}</dd><dt class="b">Totaal incl. btw</dt><dd class="b">${x.koers ? fEur2(x.totaal_incl) : '–'}</dd>`
+        : `<dd class="n">${x.btw_soort === 'export' ? 'Uitvoer buiten de EU: 0% btw.' : 'Btw verlegd: intracommunautaire levering.'}</dd>`}</dl>
+    <p class="jp-pay">Graag betalen binnen ${x.betaaltermijn || 14} dagen${co.iban ? ` op ${h(co.iban)}` : ''}, onder vermelding van ${h(x.nummer || 'het factuurnummer')}.</p>`;
+  return `<article class="paper jp" aria-label="${slip ? 'Pakbon' : 'Factuur'}">
+    <div class="jp-kop"><img src="/desk/img/campo-kop.jpg" alt="Campo International B.V." width="1241" height="237"></div>
+    <div class="jp-top">
+      <p class="jp-to"><b>${h(x.klant.naam)}</b>${to.map(l => `<br>${h(l)}`).join('')}</p>
+      <div class="jp-co"><p>${h(co.straat || '')}<br>${h(co.postcode || '')}&nbsp; ${h(co.plaats || '')}<br>${h(co.land || '')}</p>
+        <dl>${nrs.map(([l, v]) => `<dt>${l}</dt><dd>${h(v)}</dd>`).join('')}</dl></div>
     </div>
-    <div class="paper-to"><small>Aan</small><b>${h(x.klant.naam)}</b>${[x.klant.contact, x.klant.adres, [x.klant.postcode, x.klant.plaats].filter(Boolean).join(' '), x.klant.landnaam || (x.klant.land !== 'NL' ? x.klant.land : '')].filter(Boolean).map(l => `<br>${h(l)}`).join('')}${x.klant.btw_nummer ? `<br><small>Btw-nummer: ${h(x.klant.btw_nummer)}</small>` : ''}</div>
-    <div class="tbwrap"><table class="paper-t"><thead><tr><th class="r">Dozen</th><th class="r">Stuks</th><th>Omschrijving</th><th>Batch</th><th class="r">Prijs per stuk</th><th class="r">Bedrag</th></tr></thead><tbody>
-      ${x.regels.map(r => `<tr><td class="r">${fNum(r.dozen)}</td><td class="r">${fNum(r.stuks)}</td><td>${h(r.omschrijving)}<small>${h(r.sub || '')}</small></td><td><b>${h(r.partij)}</b></td>
-        <td class="r" title="${fUsdUnit(r.prijs_usd)} / ${fKoers(x.koers)}">${r.prijs_eur == null ? '–' : fEurUnit(r.prijs_eur)}</td><td class="r">${r.bedrag == null ? '–' : fEur2(r.bedrag)}</td></tr>`).join('')}
-    </tbody></table></div>
-    <div class="paper-sum"><span>Totaal dozen ${fNum(x.dozen)} · stuks ${fNum(x.stuks)}</span><dl><dt>Totaal excl. btw</dt><dd><b>${x.koers ? fEur2(x.totaal) : '–'}</b></dd>
-      ${x.btw_pct > 0 ? `<dt>Btw ${fNum(x.btw_pct)}%</dt><dd>${x.koers ? fEur2(x.btw_bedrag) : '–'}</dd><dt>Totaal incl. btw</dt><dd><b>${x.koers ? fEur2(x.totaal_incl) : '–'}</b></dd>` : `<dt></dt><dd class="small">${x.btw_soort === 'export' ? 'Uitvoer buiten de EU: 0% btw' : 'Btw verlegd: intracommunautaire levering'}</dd>`}</dl></div>
-    <p class="paper-note">${x.koers ? `Prijzen in dollars, omgerekend met de koers van week ${x.week}: 1 euro = ${fKoers(x.koers)} dollar.` : 'De koers van deze week staat er nog niet in.'} Betalen binnen ${x.betaaltermijn || 14} dagen${co.iban ? ` op ${h(co.iban)}` : ''}.</p>
-    <div class="paper-pp"><b>Plantenpaspoort</b><div>${x.paspoorten.map(p => passportHtml(p, x.ppLocal ?? 'Plantenpaspoort')).join('')}</div></div>
+    <div class="jp-head"><dl>${meta.map(([l, v]) => `<dt>${l}</dt><dd>${h(v)}</dd>`).join('')}</dl><h3>${slip ? 'Pakbon' : 'Factuur'}</h3></div>
+    <div class="tbwrap"><table class="jp-t ${slip ? 'is-slip' : 'is-inv'}"><thead><tr><th>Ordernummer</th><th class="c">Regel</th><th>Omschrijving</th>${slip ? '<th class="r">Aantal<br>geleverd</th>' : '<th class="r">Aantal</th><th class="r">Prijs</th><th class="r">Bedrag</th>'}</tr></thead>
+      <tbody>${rows}</tbody></table></div>
+    ${sums}
+    ${slip && x.paspoorten.length ? `<div class="jp-pp"><b>Plantenpaspoort</b><div>${x.paspoorten.map(p => passportHtml(p, x.ppLocal ?? 'Plantenpaspoort')).join('')}</div></div>` : ''}
+    <footer class="jp-foot"><span>GOEDEREN GELEVERD ONDER ONZE ALGEMENE VOORWAARDEN</span><b>EU Kwaliteit - NL</b>${co.naktuinbouw ? `<b>Naktuinbouw ${h(co.naktuinbouw)}</b>` : ''}</footer>
   </article>`;
+}
+export function slipPaper(x) {
+  return `<div class="jp-two">${janPaper(x, 'pakbon')}${janPaper(x, 'factuur')}</div>`;
 }
 
 // what Jan does with it: approve; then the pdf, the mail, Exact; or reopen
