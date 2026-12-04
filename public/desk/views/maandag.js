@@ -70,14 +70,29 @@ function forExact(d, s) {
 function rate(d) {
   const prev = d.koersen[d.koersen.length - 1];
   if (d.koers) return `<div class="koers-set"><div><span class="small muted">1 euro =</span><b>$ ${fKoers(d.koers)}</b></div>
-      <p class="small muted">Vastgezet ${h(dayTime(d.koers_op))}. Alle pakbonnen en facturen van week ${d.week} rekenen hiermee.</p>
+      <p class="small muted">Vastgezet ${h(dayTime(d.koers_op))}</p>
       <button type="button" class="btn btn-sm btn-ghost" data-act="koers-edit">${icon('edit')}Aanpassen</button></div>`;
   return `<form class="koers-f" data-form="koers">
       <label class="f">Hoeveel dollar is 1 euro deze week?<span class="koers-in"><span>1 € = $</span><input type="text" name="koers" inputmode="decimal" required placeholder="${prev ? fKoers(prev.koers) : '1,1600'}" aria-describedby="koers-hint"></span></label>
       <button class="btn btn-leaf" type="submit">${icon('check')}Vastzetten</button>
-      <p class="small muted" id="koers-hint">${prev ? `Vorige week ${fKoers(prev.koers)}. ` : ''}De facturen zijn in euro; de desk rekent elke dollarprijs om met deze koers.</p>
+      ${prev ? `<p class="small muted" id="koers-hint">Vorige week ${fKoers(prev.koers)}</p>` : ''}
       ${d.koersen.length > 2 ? `<div class="koers-sp">${spark(d.koersen.map(k => Math.round((k.koers - Math.min(...d.koersen.map(x => x.koers))) * 10000) + 10), { w: 120, h: 30 })}</div>` : ''}
     </form>`;
+}
+
+// ---------------------------------------------------------------- every step: the arrows, the lock and its own buttons
+const DEEL = { koers: 'de koers', binnen: 'Binnen', verdelen: 'Verdelen', pakbon: 'Pakbon en factuur', exact: 'Exact' };
+const shutOf = (d, k) => (k === 'verdelen' ? !isOpen(d) : !!d.delen?.[k]?.dicht);
+function bar(k, d, extra = '') {
+  const x = d.delen?.[k] || {}, shut = shutOf(d, k), back = !shut && x.terug, again = !shut && x.vooruit;
+  return `<div class="st-bar${shut ? ' is-shut' : ''}">
+    <span class="vd-hist" role="group" aria-label="${h(`Stappen bij ${DEEL[k]}`)}">
+      <button type="button" class="vd-ic" data-act="st-terug" data-deel="${k}"${back ? '' : ' disabled'} title="${h(back ? `Terug: ${back.wat} (${dayTime(back.op)})` : shut ? 'Op slot' : 'Nog niets om terug te zetten')}" aria-label="${h(back ? `Stap terug: ${back.wat}` : 'Stap terug')}">${icon('undo')}</button>
+      <button type="button" class="vd-ic" data-act="st-vooruit" data-deel="${k}"${again ? '' : ' disabled'} title="${h(again ? `Opnieuw: ${again.wat}` : shut ? 'Op slot' : 'Niets om opnieuw te doen')}" aria-label="${h(again ? `Opnieuw: ${again.wat}` : 'Opnieuw')}">${icon('redo')}</button>
+    </span>
+    <button type="button" class="vd-slot${shut ? '' : ' is-open'}" data-act="st-slot" data-deel="${k}" aria-pressed="${shut}" title="${shut ? 'Openen' : 'Op slot doen'}">${icon(shut ? 'lock' : 'unlock')}<b>${shut ? 'Op slot' : 'Open'}</b></button>
+    ${extra ? `<span class="st-x">${extra}</span>` : ''}
+  </div>`;
 }
 
 // ---------------------------------------------------------------- 2 in: what really came in, per shipment and line
@@ -89,11 +104,7 @@ function stepper(f, r, v, label, extra = '') {
 function arrivals(d) {
   const ps = d.partijen.filter(p => p.regels.length);
   if (!ps.length) return '<p class="empty">Er zijn deze week geen zendingen.</p>';
-  const notIn = ps.filter(p => !p.binnen_op);
-  return `<div class="in-top"><p class="small muted">Per regel wat je bestelde en wat de papieren zeggen. De desk vulde de papieren in bij geteld: pas met − en + aan wat er echt binnen is en vink de zending af. Kapot telt mee bij geteld, maar gaat naar niemand.</p>
-      <span class="in-a"><button type="button" class="btn btn-sm btn-line" data-act="print" data-what="binnen">${icon('file')}Lijst printen voor het tellen</button>
-      ${notIn.length > 1 ? `<button type="button" class="btn btn-sm btn-line" data-act="alles-binnen">${icon('check')}Alle ${notIn.length} zendingen binnen</button>` : ''}</span></div>
-    <div class="ships">${ps.map(p => ship(d, p)).join('')}</div>`;
+  return `<div class="ships">${ps.map(p => ship(d, p)).join('')}</div>`;
 }
 function shipFacts(p) {
   const rows = p.regels.map(r => ({ r, exp: expOf(r), ...cntOf(r) }));
@@ -112,7 +123,7 @@ function ship(d, p) {
       <div class="ship-t"><b>${h(short(p.leverancier))}</b><span>${h(p.nummer)} · ${h(regioName(d, p.regio))} · <a class="lnk" href="#/inkoop?maandag=${d.maandag}&p=${p.id}">Bestelling en papieren</a></span></div>
       <div class="ship-s">${inn ? `<span class="st t-ok"><i aria-hidden="true"></i>Binnen ${h(dayTime(p.binnen_op))}</span>` : ''}
         <small>besteld <b>${fNum(ordered)}</b> · ${word.toLowerCase()} <b>${fNum(exp)}</b> ${delta(exp, ordered)}</small><small class="ship-n">${shipLine(f, inn)}</small></div>
-      ${inn ? `<button type="button" class="btn btn-sm btn-ghost" data-act="ship-open" data-p="${p.id}" aria-expanded="${show}">${show ? 'Klaar' : `${icon('edit')}Aanpassen`}</button>` : ''}
+      <span class="ship-a">${show ? `<button type="button" class="btn btn-sm btn-ghost" data-act="plant-in" data-p="${p.id}" title="Deze leverancier bracht een plant die er niet op staat">${icon('plus')}Plant</button>` : ''}${inn ? `<button type="button" class="btn btn-sm btn-ghost" data-act="ship-open" data-p="${p.id}" aria-expanded="${show}">${show ? 'Klaar' : `${icon('edit')}Aanpassen`}</button>` : ''}</span>
     </header>
     ${show ? `<div class="tbwrap"><table class="tb cnt"><colgroup><col><col class="cw-b"><col class="cw-e"><col class="cw-g"><col class="cw-u"></colgroup>
       <thead><tr><th>Plant</th><th class="r">Besteld</th><th class="r">${word}</th><th class="c">Geteld</th><th class="c">Kapot</th></tr></thead><tbody>
@@ -120,7 +131,7 @@ function ship(d, p) {
         <td class="r num cn-b" data-l="Besteld">${fNum(r.besteld)}</td><td class="r num cn-e" data-l="${word}">${fNum(e)} ${delta(e, r.besteld)}</td>
         <td class="c cn-g" data-l="Geteld">${stepper('g', r, g, `Geteld ${r.product} ${r.maat}`)}</td><td class="c cn-u" data-l="Kapot">${stepper('u', r, u, `Kapot ${r.product} ${r.maat}`)}</td></tr>`).join('')}
       </tbody></table></div>
-      ${inn ? '<p class="small faint ship-f">Een ander getal slaat de desk meteen op; de verdeling rekent ermee.</p>' : `<p class="small ship-f t-wait"${f.pending ? '' : ' hidden'}>${pendingText(f)}</p>`}` : ''}
+      ${inn ? '' : `<p class="small ship-f t-wait"${f.pending ? '' : ' hidden'}>${pendingText(f)}</p>`}` : ''}
   </section>`;
 }
 // a count changed: shown at once; for a shipment that is in it is saved after a moment, otherwise with the tick
@@ -272,22 +283,10 @@ function board(d) {
       <summary><span class="ld-i">${icon('stock')}</span><b>Vrij in de loods</b><span class="ld-n${free ? ' t-wait' : ''}">${fNum(free)} ${free === 1 ? 'doos' : 'dozen'}</span><small>${free ? 'klap uit om te zien wat er staat' : ''}${open ? `${free ? ' · ' : ''}sleep een regel hierheen om hem vrij te houden` : ''}</small><span class="ld-c" aria-hidden="true">${icon('back')}</span></summary>
       ${free ? `<ul class="ld-l">${over.map(freeLine).join('')}</ul>` : '<p class="small muted ld-e">Niets vrij: elke doos heeft een klant.</p>'}
     </details>`;
-  // on top: the arrows (back and again, the steps Jan took here) and the lock
-  const stp = d.stappen || {}, back = open && stp.terug, again = open && stp.vooruit, shutT = 'Verdelen staat op slot.';
-  const tools = `<div class="vd-top${open ? '' : ' is-shut'}">
-      <span class="vd-hist" role="group" aria-label="Je stappen in Verdelen">
-        <button type="button" class="vd-ic" data-act="terug"${back ? '' : ' disabled'} title="${h(back ? `Terug: ${back.wat} (${dayTime(back.op)}). Sneltoets Ctrl+Z.` : open ? 'Nog niets om terug te zetten.' : shutT)}" aria-label="${h(back ? `Stap terug: ${back.wat}` : 'Stap terug')}">${icon('undo')}</button>
-        <button type="button" class="vd-ic" data-act="vooruit"${again ? '' : ' disabled'} title="${h(again ? `Opnieuw: ${again.wat}. Sneltoets Ctrl+Shift+Z.` : open ? 'Niets om opnieuw te doen.' : shutT)}" aria-label="${h(again ? `Opnieuw: ${again.wat}` : 'Opnieuw')}">${icon('redo')}</button>
-      </span>
-      <button type="button" class="vd-slot${open ? ' is-open' : ''}" data-act="slot" aria-label="Verdelen op slot" aria-pressed="${!open}" title="${open ? 'Op slot doen: dan verandert er niets meer in Verdelen.' : 'Openen: dan kun je weer verplaatsen.'}">${icon(open ? 'unlock' : 'lock')}<b>${open ? 'Open' : 'Op slot'}</b></button>
-      <span class="vd-slot-t small muted">${!open ? 'Niets in Verdelen verandert, ook niet door het voorstel van de desk. Klik op het slot om weer te verplaatsen.'
-        : soft.size ? 'Wijzig je een klant met een pakbon die akkoord is, dan gaat die pakbon weer open. Maak hem daarna opnieuw bij stap 4.'
-          : 'Alles is te verplaatsen. Doe het op slot als de verdeling klaar is; na akkoord bij stap 4 gaat het vanzelf op slot.'}</span>
-    </div>`;
-  return `${tools}<div class="nz ${head[0]}">${icon(head[1])}<div><p><b>${h(head[2])}</b></p>${allIn ? '' : '<p class="nz-sub">Nog niet alles is binnen: dit is volgens de papieren, tot alle zendingen zijn afgevinkt.</p>'}</div></div>
-    <div class="vd-bar">${!open ? `<p class="small muted"><span class="vd-g">${icon('lock')}</span>Verdelen staat op slot: hieronder zie je de verdeling zoals hij is.</p>
-      <span class="vd-a"><button type="button" class="btn btn-sm btn-line" data-act="print">${icon('file')}Lijst printen voor de hal</button></span>` : `<p class="small muted"><span class="vd-g">${icon('grip')}</span><span class="vd-h1">Pas een aantal meteen aan met − en +, of typ het. Sleep een plant naar een andere klant of naar de loods en kies hoeveel; hij komt achteraan. Klik op de naam van een klant voor zijn hele bestelling.</span><span class="vd-h2">Tik op een klant voor zijn regels: − en + voor het aantal, sleep aan ${icon('grip')} naar een andere klant of de loods en kies hoeveel, of tik op de plant om hem te verplaatsen.</span></p>
-      <span class="vd-a"><button type="button" class="btn btn-sm btn-line" data-act="plant-erbij">${icon('plus')}Plant toevoegen</button><button type="button" class="btn btn-sm btn-line" data-act="print">${icon('file')}Lijst printen voor de hal</button>${anyJan ? '<button type="button" class="btn btn-sm btn-ghost" data-act="reset-all">Alles terug naar het voorstel</button>' : ''}</span>`}</div>
+  // on top: the arrows and the lock, with what Jan can do here
+  const tools = bar('verdelen', d, open ? `<button type="button" class="btn btn-sm btn-line" data-act="plant-erbij">${icon('plus')}Plant toevoegen</button><button type="button" class="btn btn-sm btn-line" data-act="print">${icon('file')}Lijst printen</button>${anyJan ? '<button type="button" class="btn btn-sm btn-ghost" data-act="reset-all">Alles terug naar het voorstel</button>' : ''}`
+    : `<button type="button" class="btn btn-sm btn-line" data-act="print">${icon('file')}Lijst printen</button>`);
+  return `${tools}<div class="nz ${head[0]}">${icon(head[1])}<div><p><b>${h(head[2])}</b></p>${allIn ? '' : '<p class="nz-sub">Nog niet alles is binnen gemeld.</p>'}</div></div>
     ${tags.size ? `<p class="vd-leg">${[...tags].map(([n, t]) => { const xs = ls.filter(r => r.leverancier === n), nr = [...new Set(xs.map(r => r.nummer))]; return `<span><i class="sp sp${t.kleur}">${h(t.tag)}</i>${h(t.naam)} <small>${h(nr.join(', '))} ${h(regioName(d, xs[0].regio))} · ${fNum(sum(xs, x => x.avail))} dozen</small></span>`; }).join('')}</p>` : ''}
     <div class="vt">${rows.map(row).join('')}
       ${open ? `<div class="vr vr-new" data-drop="ander"><button type="button" class="vr-add" data-act="klant-erbij">${icon('plus')}<b>Klant toevoegen</b></button><small>of sleep een plant hierheen voor een klant die er nog niet staat</small></div>` : ''}</div>
@@ -297,8 +296,8 @@ function board(d) {
     <div class="ok-row">${d.nagekeken ? `<span class="chip ok">${icon('check')}Nagekeken ${h(dayTime(d.nagekeken_op))}</span><button type="button" class="lnk small" data-act="nagekeken" data-terug="1">Weer openzetten</button>`
       : `<button type="button" class="btn btn-leaf" data-act="nagekeken"${too.length ? ' disabled' : ''}>${icon('check')}Klopt, naar de pakbonnen</button>
         <span class="small ${too.length || !allIn ? 't-wait' : 'muted'}">${too.length ? `Eerst aanpassen: er is meer verdeeld dan er is (${too.map(r => `${h(r.product)} ${h(r.maat)}`).join(', ')}).`
-          : allIn ? 'Daarna maak je de pakbonnen en facturen.'
-            : `Nog niet binnen gemeld: ${notInNames(d)}. Bij Klopt kun je ze meteen op binnen zetten zoals de papieren zeggen, of <button type="button" class="lnk small" data-act="step" data-k="binnen">eerst tellen bij Binnen</button>.`}</span>`}</div>`;
+          : allIn ? ''
+            : `Nog niet binnen: ${notInNames(d)}.`}</span>`}</div>`;
 }
 
 // what goes on whose pallet, printed for the hall: per batch, then per customer
@@ -359,7 +358,7 @@ function slipsStep(d, s, st) {
   return `<div class="mk">
       ${all ? `<span class="chip ok">${icon('check')}${done.length === 1 ? 'De pakbon en factuur is gemaakt' : `Alle ${done.length} pakbonnen en facturen zijn gemaakt`}</span>`
         : `<button type="button" class="btn btn-leaf" data-act="maak"${ready.length ? '' : ' disabled'}>${icon('file')}${ready.length ? `Maak ${ready.length} ${ready.length === 1 ? 'pakbon en factuur' : 'pakbonnen en facturen'}` : 'Pakbonnen maken'}</button>`}
-      <p class="small muted">${ready.length || done.length ? `In euro${d.koers ? ` (1 € = $ ${fKoers(d.koers)})` : ''}, met het plantenpaspoort per soort en batch. ${how}` : h(why)}</p>
+      ${ready.length || done.length ? (outlook ? '' : `<p class="small muted">Outlook is niet gekoppeld: gebruik "Open in Outlook" per factuur. <a href="#/koppelingen">Koppelen</a></p>`) : `<p class="small muted">${h(why)}</p>`}
     </div>
     ${fix.length ? `<div class="warnbox wait">${icon('info')}<span>${fix.join(' ')} <a href="#/koppelingen?deel=pakbon">Invullen bij Koppelingen</a></span></div>` : ''}
     <ul class="mslips">${list.map(x => {
@@ -367,7 +366,7 @@ function slipsStep(d, s, st) {
       return `<li class="${open ? 'is-open' : ''}"><button type="button" class="mslips-k" data-act="slip-open" data-k="${x.klant_id}" aria-expanded="${open}" title="${open ? 'Factuur dichtklappen' : 'Factuur openklappen'}"><span class="mslips-c" aria-hidden="true">${icon('back')}</span><b>${h(x.klant)}</b></button><span class="mslips-a num">${amount(x)}</span>
         <span class="mslips-s">${ok ? `<span class="chip ok">${icon('check')}${h(x.pakbon.nummer)}</span>${c && c.status === 'verstuurd' ? `<span class="chip ok">${icon('mail')}verstuurd</span>` : c && c.status === 'in_outlook' ? `<span class="chip brass">${icon('mail')}in Outlook</span>` : `<a class="chip dash" href="/api/week/pakbonnen/${x.pakbon.id}/eml">${icon('out')}Open in Outlook</a>`}`
           : x.status === 'klaar' ? '<span class="chip info">klaar</span>' : `<span class="chip wait" title="${h(x.reden || '')}">${icon('clock')}wacht</span>`}</span>
-        ${open ? `<div class="mslips-x">${paper ? `${slipPaper(paper)}<p class="mslips-f"><a class="btn btn-sm btn-line" href="#/pakbon/${x.klant_id}?maandag=${d.maandag}">${icon('file')}Pakbon openen</a><span class="small muted">Daar: akkoord voor alleen deze klant, de pdf, de mail en heropenen.</span></p>` : '<p class="empty">De factuur laden…</p>'}</div>` : ''}</li>`;
+        ${open ? `<div class="mslips-x">${paper ? `${slipPaper(paper)}<p class="mslips-f"><a class="btn btn-sm btn-line" href="#/pakbon/${x.klant_id}?maandag=${d.maandag}">${icon('file')}Pakbon openen</a></p>` : '<p class="empty">De factuur laden…</p>'}</div>` : ''}</li>`;
     }).join('')}</ul>
     <div class="mslips-t"><span class="small">Samen <b>${fNum(sum(list, x => x.dozen))}</b> dozen · <b>${d.koers ? money(sum(list, x => x.totaal)) : '–'}</b> excl. btw</span>
       <span class="acts-row">${done.length ? `<a class="btn btn-sm btn-line" href="/api/week/weken/${d.maandag}/pakbonnen.pdf" target="_blank" rel="noopener">${icon('file')}Alles printen</a><a class="btn btn-sm btn-line" href="/api/week/weken/${d.maandag}/paspoorten.pdf" target="_blank" rel="noopener" title="Eén sticker per factuur (100 × 50 mm) met het plantenpaspoort van alles op die factuur, voor alle pakbonnen die akkoord zijn. Nu als pdf voor de printer; later rechtstreeks naar de stickerprinter.">${icon('tag')}Stickers plantenpaspoort</a>` : ''}${outlook && toOutlook.length ? `<button type="button" class="btn btn-sm btn-line" data-act="outlook-all">${icon('mail')}${toOutlook.length} in Outlook zetten</button>` : ''}</span></div>`;
@@ -426,7 +425,7 @@ function exactStep(d, s, x) {
     buys.length ? `<button type="button" class="btn ${open.length ? 'btn-line' : 'btn-leaf'}" data-act="exact-zet-inkoop"${ex.kan ? '' : ' disabled'}>${icon('check')}Zet ${buys.length} ${buys.length === 1 ? 'inkooporder' : 'inkooporders'} in ${where}</button>` : ''].filter(Boolean);
   const later = done.length ? '' : ' De facturen komen erbij zodra de pakbonnen gemaakt zijn (stap 4).';
   const top = btns.length ? `<div class="mk"><div class="acts-row">${done.length && !open.length ? `<span class="chip ok">${icon('check')}De facturen van week ${d.week} staan in Exact</span>` : ''}${btns.join('')}</div>
-      <p class="small muted">${ex.kan ? `Elke regel met het batchnummer als kostendrager. Hieronder zie je per boeking hoe hij in Exact komt, en daarna wat Exact teruggeeft.${later}` : `${h(ex.waarom || '')}${later}`}</p></div>`
+      ${ex.kan ? '' : `<p class="small muted">${h(ex.waarom || '')}</p>`}</div>`
     : `<p class="xw-all"><span class="chip ok">${icon('check')}${done.length ? `Alles van week ${d.week} staat in Exact` : `De inkooporders van week ${d.week} staan in Exact`}</span> <a class="lnk small" href="#/controle?deel=exact">Het hele jaar bij Controle</a>${later ? `<span class="small muted">${later}</span>` : ''}</p>`;
   if (!x) return `${btns.length ? top : ''}<p class="empty">Het overzicht uit Exact laden…</p>`;
   const src = x.bron === 'demo' ? `${icon('info')}Exact is nog niet gekoppeld. Dit is het demo-Exact: het doet na hoe Exact eruit zou zien. Koppel Exact bij <a href="#/koppelingen">Koppelingen</a>.`
@@ -441,7 +440,7 @@ function exactStep(d, s, x) {
     ${sec(`Inkooporders van week ${d.week}`, x.inkoop, 'inkoop')}
     ${done.length ? `<p class="acts-row"><a class="btn btn-line" href="/api/week/weken/${d.maandag}/exact.xlsx">${icon('db')}Excel voor Exact</a>
       ${open.length && !ex.kan ? `<button type="button" class="btn btn-ghost" data-act="exact-all">${icon('check')}Facturen met de hand in Exact gezet</button>` : ''}</p>
-    <p class="small faint">De Excel heeft één regel per factuurregel, in euro: plantensoort, grootte, hoeveelheid, prijs per eenheid, plantenpaspoortnummer, klant en nog eens het plantenpaspoortnummer als kostendrager.</p>` : ''}`;
+` : ''}`;
 }
 
 function summary(key, d, s) {
@@ -472,7 +471,15 @@ export async function render(params, query) {
   // the invoices Jan folded open in step 4
   const fold = openKey('pakbon') && s ? [...slipOpen].filter(k => s.slips.some(x => x.klant_id === k && x.regels.length)) : [];
   slipPapers = new Map(await Promise.all(fold.map(k => api(`/week/pakbonnen/klant/${k}?maandag=${d.maandag}`).then(x => [k, x]).catch(() => [k, null]))));
-  const body = { koers: () => rate(d), binnen: () => arrivals(d), verdelen: () => board(d), pakbon: () => slipsStep(d, s, st), exact: () => exactStep(d, s, exactOf) };
+  const notIn = d.partijen.filter(p => p.regels.length && !p.binnen_op);
+  const wrapIn = (k, html) => (shutOf(d, k) ? `<fieldset class="st-body" disabled>${html}</fieldset>` : html);
+  const body = {
+    koers: () => `${bar('koers', d)}${wrapIn('koers', rate(d))}`,
+    binnen: () => `${bar('binnen', d, `<button type="button" class="btn btn-sm btn-line" data-act="levering">${icon('plus')}Levering</button><button type="button" class="btn btn-sm btn-line" data-act="print" data-what="binnen">${icon('file')}Lijst printen</button>${notIn.length > 1 ? `<button type="button" class="btn btn-sm btn-line" data-act="alles-binnen">${icon('check')}Alle ${notIn.length} binnen</button>` : ''}`)}${wrapIn('binnen', arrivals(d))}`,
+    verdelen: () => board(d),
+    pakbon: () => `${bar('pakbon', d)}<div class="${shutOf(d, 'pakbon') ? 'st-shut' : ''}">${slipsStep(d, s, st)}</div>`,
+    exact: () => `${bar('exact', d)}<div class="${shutOf(d, 'exact') ? 'st-shut' : ''}">${exactStep(d, s, exactOf)}</div>`,
+  };
   const early = d.vandaag < d.maandag;
   return `<div class="page wk monday">
     <div class="mon-top"><div><h1>Maandag</h1><p class="small muted">${early ? `Week ${d.week}: de dozen komen ${h(dLong(d.maandag))}. Je kunt alvast kijken.` : `Week ${d.week}, ${h(dLong(d.maandag))}.`}</p></div>
@@ -512,21 +519,21 @@ async function moved(out, { van, naar, what, heropen = false }) {
 }
 // The arrows: the last step back, or again. With the lock closed a step that would change an approved slip says so
 // (and the lock nods); with it open that slip opens again, as with any change.
-async function stepGo(dir, { stap = null, focus = false } = {}) {
+async function stepGo(dir, { stap = null, focus = false, deel = 'verdelen' } = {}) {
   const d = last;
   let nudge = false;
   try {
-    const r = await api(`/week/weken/${d.maandag}/${dir}`, { method: 'POST', body: stap ? { stap } : {} });
+    const r = await api(`/week/weken/${d.maandag}/delen/${deel}/${dir}`, { method: 'POST', body: stap ? { stap } : {} });
     const again = r.heropend?.length ? ` De pakbon van ${r.heropend.map(x => x.klant).join(' en ')} staat weer open: maak ${r.heropend.length === 1 ? 'hem' : 'ze'} opnieuw bij stap 4.` : '';
     toast(`${dir === 'terug' ? 'Teruggezet' : 'Opnieuw gedaan'}: ${r.wat}.${again}`);
   } catch (x) {
     toast(x.message);
     nudge = !!x.data?.slot;
   }
-  opened.add('verdelen');
+  opened.add(deel); closed.delete(deel);
   await ctxRef.refresh();
-  if (nudge) { const s = document.querySelector('.vd-slot'); s?.classList.add('is-nudge'); setTimeout(() => s?.classList.remove('is-nudge'), 1700); }
-  if (focus) document.querySelector(`#mon-verdelen [data-act="${dir}"]:not(:disabled)`)?.focus({ preventScroll: true });
+  if (nudge) { const s = document.querySelector(`#mon-${deel} .vd-slot`); s?.classList.add('is-nudge'); setTimeout(() => s?.classList.remove('is-nudge'), 1700); }
+  if (focus) document.querySelector(`#mon-${deel} [data-act="st-${dir}"]:not(:disabled)`)?.focus({ preventScroll: true });
 }
 // customers whose slip changes: in the lists only when the lock allows it, and then marked
 const reopenNote = d => (isOpen(d) && softOf(d).size
@@ -773,8 +780,9 @@ function klantDialog() {
 // ones no longer in the range (they come back into it). Or Jan makes a new one here: its name, size, botanical name
 // for the plant passport, pieces per box and prices. Undo (or the arrow ←) takes it away again.
 const usd = v => (v == null ? '' : `$ ${Number(v).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 3 })}`);
-function plantDialog(k = null) {
-  const d = last, ps = d.partijen, prods = d.producten || [], locked = frozen(d);
+function plantDialog(k = null, { partij = null, deel = 'verdelen' } = {}) {
+  const atIn = deel === 'binnen';
+  const d = last, ps = partij ? [...d.partijen.filter(p => p.id === partij), ...d.partijen.filter(p => p.id !== partij)] : d.partijen, prods = d.producten || [], locked = frozen(d);
   if (!ps.length) { toast('Er is deze week nog geen zending om een plant aan toe te voegen.'); return; }
   const thisWeek = new Set([...d.klanten.map(x => x.klant_id), ...Object.keys(d.gevraagd || {}).map(Number), ...(d.extra || []).map(x => x.klant_id)]);
   const opt = x => `<option value="${x.id}"${x.id === k ? ' selected' : ''}>${optName(d, x)}</option>`;
@@ -802,9 +810,8 @@ function plantDialog(k = null) {
   const uniq = xs => [...new Set(xs.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'nl'));
   dialog({
     title: k ? `Plant toevoegen voor ${nameOf(k)}` : 'Plant toevoegen', ok: 'Toevoegen',
-    body: `<p class="small muted" style="margin-bottom:10px">Voor een plant die niet op de papieren stond: de desk las ze verkeerd, of er kwam iets extra mee. Hij komt op de zending als geteld, met Besteld 0.</p>
-      <label class="f">Zending<select name="partij">${ps.map(p => `<option value="${p.id}">${h(short(p.leverancier))} · ${h(p.nummer)} ${h(regioName(d, p.regio))}</option>`).join('')}</select></label>
-      <label class="f">Plant<select name="product">${plantOpts(ps[0].id)}</select><span class="faint small">Kies uit wat Campo eerder had, of kies bovenaan "Nieuwe plant maken".</span></label>
+    body: `<label class="f">Zending<select name="partij">${ps.map(p => `<option value="${p.id}">${h(short(p.leverancier))} · ${h(p.nummer)} ${h(regioName(d, p.regio))}</option>`).join('')}</select></label>
+      <label class="f">Plant<select name="product">${plantOpts(ps[0].id)}</select></label>
       <div class="np" hidden>
         <p class="small muted">Een plant die de desk nog niet kent. Hij komt in het assortiment met wat je hier invult.</p>
         <div class="f2"><label class="f">Naam<input type="text" name="np_naam" list="np-namen" autocomplete="off" placeholder="bijvoorbeeld Hockeystick"></label>
@@ -817,19 +824,19 @@ function plantDialog(k = null) {
       <div class="f3"><label class="f">Dozen<input type="number" name="dozen" inputmode="numeric" min="1" max="9999" required></label>
         <label class="f">Stuks per doos<input type="number" name="per_doos" inputmode="numeric" min="1" placeholder="zoals altijd"></label>
         <label class="f">Inkoop per stuk ($)<input type="text" name="prijs_usd" inputmode="decimal" placeholder="zoals altijd"></label></div>
-      <label class="f">Naar<select name="naar"><option value="loods">De loods: vrij, de desk geeft hem aan wie erom vroeg</option>${week.length ? `<optgroup label="Klanten van deze week">${week.map(opt).join('')}</optgroup>` : ''}${rest.length ? `<optgroup label="Andere klanten">${rest.map(opt).join('')}</optgroup>` : ''}</select></label>${reopenNote(d)}`,
+      ${atIn ? '' : `<label class="f">Naar<select name="naar"><option value="loods">De loods: vrij, de desk geeft hem aan wie erom vroeg</option>${week.length ? `<optgroup label="Klanten van deze week">${week.map(opt).join('')}</optgroup>` : ''}${rest.length ? `<optgroup label="Andere klanten">${rest.map(opt).join('')}</optgroup>` : ''}</select></label>${reopenNote(d)}`}`,
     onOk: async v => {
       if (!v.product) throw new Error('Kies een plant, of maak een nieuwe.');
       const isNew = v.product === 'nieuw';
       if (isNew && (!v.per_doos || !String(v.prijs_usd || '').trim())) throw new Error('Vul bij een nieuwe plant ook de stuks per doos en de inkoopprijs in.');
-      const naar = v.naar === 'loods' ? null : Number(v.naar);
+      const naar = atIn || v.naar === 'loods' ? null : Number(v.naar);
       const heropen = naar ? heropenFor(d, [naar]) : false;
-      const body = { dozen: v.dozen, per_doos: v.per_doos, prijs_usd: v.prijs_usd, klant_id: naar, heropen,
+      const body = { deel, dozen: v.dozen, per_doos: v.per_doos, prijs_usd: v.prijs_usd, klant_id: naar, heropen,
         ...(isNew ? { nieuw: { naam: v.np_naam, maat: v.np_maat, soort: v.np_soort, verkoop_usd: v.np_verkoop } } : { product_id: Number(v.product) }) };
       const out = await api(`/week/partijen/${v.partij}/regels`, { method: 'POST', body });
-      opened.add('verdelen');
+      opened.add(deel);
       const first = out.nieuw ? `Nieuwe plant ${out.product} gemaakt. ` : out.terugInAssortiment ? `${out.product} staat weer in het assortiment. ` : '';
-      toast(`${first}${fNum(out.dozen)} ${out.dozen === 1 ? 'doos' : 'dozen'} ${out.product} op ${out.nummer} (${short(out.leverancier)})${naar ? `, naar ${nameOf(naar)}` : ', in de loods'}.${heropen ? reopenedText([naar]) : ''}`, undoOf(out));
+      toast(`${first}${fNum(out.dozen)} ${out.dozen === 1 ? 'doos' : 'dozen'} ${out.product} op ${out.nummer} (${short(out.leverancier)})${naar ? `, naar ${nameOf(naar)}` : ', in de loods'}.${heropen ? reopenedText([naar]) : ''}`, atIn ? null : undoOf(out));
       await ctxRef.refresh();
     },
   });
@@ -851,6 +858,30 @@ function plantDialog(k = null) {
     sel.value = keep ? was : '';
     hint();
   });
+}
+
+// a delivery that came in without being on the list, or more from a supplier: per plant the boxes that came
+function deliveryDialog() {
+  const d = last, prods = (d.producten || []).filter(x => x.actief), levs = d.leveranciers || [];
+  if (!levs.length) { toast('Er zijn nog geen leveranciers.'); return; }
+  const row = () => `<div class="lv-r"><select name="lv_p" aria-label="Plant"><option value="">Kies een plant</option>${prods.map(x => `<option value="${x.id}">${h(x.naam)} ${h(x.maat)}</option>`).join('')}</select>
+    <input type="number" name="lv_n" inputmode="numeric" min="1" max="9999" placeholder="dozen" aria-label="Dozen"></div>`;
+  dialog({
+    title: `Levering toevoegen, week ${d.week}`, ok: 'Toevoegen',
+    body: `<label class="f">Leverancier<select name="leverancier">${levs.map(l => `<option value="${l.id}">${h(l.naam)}</option>`).join('')}</select></label>
+      <div class="f"><span>Wat er binnenkwam</span><div class="lv-rows">${row()}${row()}</div><button type="button" class="lnk small lv-add">${icon('plus')}Nog een plant</button></div>`,
+    onOk: async v => {
+      const dlg = document.getElementById('dlg');
+      const regels = [...dlg.querySelectorAll('.lv-r')].map(r => ({ product_id: Number(r.querySelector('select').value), dozen: Number(r.querySelector('input').value) })).filter(x => x.product_id && x.dozen > 0);
+      if (!regels.length) throw new Error('Kies een plant en het aantal dozen.');
+      const out = await api(`/week/weken/${d.maandag}/levering`, { method: 'POST', body: { leverancier_id: Number(v.leverancier), regels } });
+      opened.add('binnen'); closed.delete('binnen');
+      toast(`${fNum(out.dozen)} ${out.dozen === 1 ? 'doos' : 'dozen'} van ${short(out.leverancier)} binnen (${out.nummer}).`);
+      await ctxRef.refresh();
+    },
+  });
+  const dlg = document.getElementById('dlg');
+  dlg.querySelector('.lv-add').addEventListener('click', e => { e.preventDefault(); dlg.querySelector('.lv-rows').insertAdjacentHTML('beforeend', row()); dlg.querySelector('.lv-r:last-child select').focus(); });
 }
 
 export function mount(ctx) {
@@ -1009,18 +1040,23 @@ export const actions = {
     onOk: async () => { const out = await api(`/week/weken/${last.maandag}/voorstel`, { method: 'POST', body: {} }); opened.add('verdelen'); toast('Alles staat weer zoals de desk het voorstelde.', undoOf(out)); ctx.refresh(); },
   }),
   // the lock on top of Verdelen: closed, nothing moves; open, everything (approved slips open again when changed)
-  slot: async (el, ctx) => {
-    const dicht = isOpen(last);
+  // every step: its lock and its arrows
+  'st-slot': async (el, ctx) => {
+    const k = el.dataset.deel, dicht = !shutOf(last, k);
     el.disabled = true;
-    await api(`/week/weken/${last.maandag}/slot`, { method: 'POST', body: { dicht } });
-    toast(dicht ? 'Verdelen staat op slot: er verandert niets meer.' : 'Verdelen is open: je kunt weer verplaatsen.');
-    opened.add('verdelen');
+    await api(`/week/weken/${last.maandag}/delen/${k}/slot`, { method: 'POST', body: { dicht } });
+    toast(`${DEEL[k][0].toUpperCase()}${DEEL[k].slice(1)} ${dicht ? 'staat op slot.' : 'is open.'}`);
+    opened.add(k); closed.delete(k);
     await ctx.refresh();
-    document.querySelector('#mon-verdelen [data-act="slot"]')?.focus({ preventScroll: true });
+    document.querySelector(`#mon-${k} [data-act="st-slot"]`)?.focus({ preventScroll: true });
   },
-  // the arrows: a step back, and again
+  'st-terug': el => stepGo('terug', { focus: true, deel: el.dataset.deel }),
+  'st-vooruit': el => stepGo('vooruit', { focus: true, deel: el.dataset.deel }),
+  // the keys (Ctrl+Z) and older links: Verdelen
   terug: () => stepGo('terug', { focus: true }),
   vooruit: () => stepGo('vooruit', { focus: true }),
+  levering: () => deliveryDialog(),
+  'plant-in': el => plantDialog(null, { partij: Number(el.dataset.p), deel: 'binnen' }),
   nagekeken: async (el, ctx) => {
     const todo = el.dataset.terug ? [] : last.partijen.filter(p => p.regels.length && !p.binnen_op);
     if (todo.length) {

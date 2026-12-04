@@ -7,7 +7,7 @@ import { addDays, focusMonday, isMonday, isoWeek, mondayOf, today, passed, r2, s
 import {
   weekData, syncProposal, setAllocation, resetAllocation, setRate, countBoxes, uncount, approveSlips, reopenSlip, markSlipsExact, markPartijExact,
   orderBook, addOrder, copyPrevious, placeOrders, updateLine, setStage, updatePartij, overview, badges, company, DEFAULT_COMPANY, weekTasks, deviations, proposeBatchNumber, markArrived, excludeCustomer, markChecked,
-  moveBoxes, moveMany, setShare, addWeekCustomer, removeWeekCustomer, addLine, removeLine, lockOf, setLock, giveFree, redoFrom } from './model.js';
+  moveBoxes, moveMany, setShare, addWeekCustomer, removeWeekCustomer, addLine, removeLine, lockOf, setLock, giveFree, redoFrom, addDelivery } from './model.js';
 import { slipDoc, slipPdfById, slipConcept } from './mail.js';
 import { customerList, customerDetail, yearData } from './stats.js';
 import { yearWorkbook, sheetRows } from './excel.js';
@@ -19,7 +19,7 @@ import { rules } from './rules.js';
 import { archiveTree, archiveZip, documentText, offerText, backupZip, databaseLists, DB_SIZE_SQL, sizeNl } from './archief.js';
 import { exactStatus, exactCan, exactPush, exactCheck, exactImport, exactImportRemove, exactSettings, saveExactSettings, exactDisconnect, exactWeek } from '../exact.js';
 import { slipPdf, stickersPdf } from './docs.js';
-import { step, stepsOf, stepBack, stepAgain } from './stappen.js';
+import { step, stepsOf, stepBack, stepAgain, partsOf, setPartLock, DELEN } from './stappen.js';
 
 export const week = express.Router();
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -172,7 +172,9 @@ week.patch('/partijen/:id', wrap(async (req, res) => {
 week.patch('/regels/:id', wrap(async (req, res) => { await updateLine(int(req.params.id), req.body || {}, who(req)); res.json({ ok: true }); }));
 week.post('/partijen/:id/stap', wrap(async (req, res) => { await setStage(int(req.params.id), req.body?.stap, who(req)); res.json({ ok: true }); }));
 week.post('/partijen/:id/exact', wrap(async (req, res) => {
-  await markPartijExact(int(req.params.id), who(req), { nummer: req.body?.nummer ? String(req.body.nummer).slice(0, 40) : null, terug: !!req.body?.terug });
+  const p = await one('SELECT maandag, nummer FROM partijen WHERE id = $1', [int(req.params.id)]);
+  await step(p?.maandag, `Inkooporder ${p?.nummer || ''} ${req.body?.terug ? 'teruggezet' : 'in Exact gezet'}`, who(req),
+    () => markPartijExact(int(req.params.id), who(req), { nummer: req.body?.nummer ? String(req.body.nummer).slice(0, 40) : null, terug: !!req.body?.terug }), 'exact');
   res.json({ ok: true });
 }));
 
@@ -319,6 +321,8 @@ week.get('/maandag', wrap(async (req, res) => {
     producten: allePlanten,
     stappen: await stepsOf(m),
     slot: await lockOf(m),
+    delen: await partsOf(m),
+    leveranciers: await rows('SELECT id, naam, regio FROM leveranciers ORDER BY naam'),
     taken: weekTasks(d).filter(t => t.stap === 'maandag'),
   });
 }));
@@ -329,16 +333,21 @@ week.get('/maandag/exact', wrap(async (req, res) => {
 }));
 week.post('/weken/:maandag/koers', wrap(async (req, res) => {
   if (!isMonday(req.params.maandag)) return bad(res, 'Geen maandag.');
-  res.json({ ok: true, koers: await setRate(req.params.maandag, req.body?.koers, who(req)) });
+  const out = await step(req.params.maandag, o => `Koers 1 € = $ ${String(o.koers).replace('.', ',')}`, who(req), async () => ({ koers: await setRate(req.params.maandag, req.body?.koers, who(req)) }), 'koers');
+  res.json({ ok: true, koers: out.koers });
 }));
 week.post('/weken/:maandag/tellen', wrap(async (req, res) => {
   if (!isMonday(req.params.maandag)) return bad(res, 'Geen maandag.');
-  await countBoxes(req.params.maandag, Array.isArray(req.body?.regels) ? req.body.regels : [], who(req));
+  await step(req.params.maandag, 'Alles geteld', who(req), () => countBoxes(req.params.maandag, Array.isArray(req.body?.regels) ? req.body.regels : [], who(req)).then(() => ({})), 'binnen');
   res.json({ ok: true });
 }));
 week.post('/weken/:maandag/telling-terug', wrap(async (req, res) => { await uncount(req.params.maandag, who(req)); res.json({ ok: true }); }));
 week.post('/partijen/:id/binnen', wrap(async (req, res) => {
-  await markArrived(int(req.params.id), { binnen: req.body?.binnen !== false, regels: Array.isArray(req.body?.regels) ? req.body.regels : [], heropen: !!req.body?.heropen }, who(req));
+  const p = await one('SELECT p.maandag, p.binnen_op, l.naam FROM partijen p JOIN leveranciers l ON l.id = p.leverancier_id WHERE p.id = $1', [int(req.params.id)]);
+  if (!p) return res.status(404).json({ fout: 'Deze zending bestaat niet.' });
+  const inn = req.body?.binnen !== false, nm = String(p.naam).split(/\s+/).slice(0, 3).join(' ');
+  const wat = !inn ? `${nm} terug naar onderweg` : p.binnen_op ? `Telling ${nm} aangepast` : `${nm} binnen`;
+  await step(p.maandag, wat, who(req), () => markArrived(int(req.params.id), { binnen: inn, regels: Array.isArray(req.body?.regels) ? req.body.regels : [], heropen: !!req.body?.heropen }, who(req)).then(() => ({})), 'binnen');
   res.json({ ok: true });
 }));
 week.post('/weken/:maandag/nagekeken', wrap(async (req, res) => {
@@ -412,9 +421,11 @@ week.post('/partijen/:id/regels', wrap(async (req, res) => {
   if (!int(b.product_id) && !nieuw) return bad(res, 'Kies een plant.');
   const p = await one('SELECT maandag FROM partijen WHERE id = $1', [pid]);
   if (!p) return res.status(404).json({ fout: 'Deze zending bestaat niet.' });
-  const k = int(b.klant_id) || null, naar = k ? ` voor ${await klantNaam(k)}` : ', vrij in de loods';
+  // from Binnen (a supplier brought more): free in the loods, a step of Binnen
+  const atIn = b.deel === 'binnen';
+  const k = atIn ? null : int(b.klant_id) || null, naar = k ? ` voor ${await klantNaam(k)}` : ', vrij in de loods';
   const out = await step(p.maandag, o => `${o.nieuw ? 'Nieuwe plant' : 'Plant'} ${o.product} toegevoegd: ${doos(o.dozen)} op ${o.nummer}${naar}`, who(req),
-    () => addLine({ partij_id: pid, product_id: int(b.product_id), nieuw, dozen: b.dozen, per_doos: b.per_doos, prijs_usd: b.prijs_usd, klant_id: k, heropen: true }, who(req)));
+    () => addLine({ partij_id: pid, product_id: int(b.product_id), nieuw, dozen: b.dozen, per_doos: b.per_doos, prijs_usd: b.prijs_usd, klant_id: k, heropen: true }, who(req)), atIn ? 'binnen' : 'verdelen');
   res.json({ ok: true, ...out });
 }));
 week.delete('/partij-regels/:id', wrap(async (req, res) => {
@@ -466,6 +477,28 @@ week.post('/verdeling/geef', wrap(async (req, res) => {
 week.post('/weken/:maandag/slot', wrap(async (req, res) => {
   if (!isMonday(req.params.maandag)) return bad(res, 'Geen maandag.');
   res.json({ ok: true, slot: await setLock(req.params.maandag, !!req.body?.dicht, who(req)) });
+}));
+// every part of Monday: its lock, and its arrows (koers, binnen, verdelen, pakbon, exact)
+week.post('/weken/:maandag/delen/:deel/slot', wrap(async (req, res) => {
+  const { maandag, deel } = req.params;
+  if (!isMonday(maandag) || !DELEN.includes(deel)) return bad(res, 'Onbekend deel van maandag.');
+  await setPartLock(maandag, deel, !!req.body?.dicht, who(req));
+  res.json({ ok: true, delen: await partsOf(maandag) });
+}));
+week.post('/weken/:maandag/delen/:deel/:richting', wrap(async (req, res) => {
+  const { maandag, deel, richting } = req.params;
+  if (!isMonday(maandag) || !DELEN.includes(deel) || !['terug', 'vooruit'].includes(richting)) return bad(res, 'Onbekend deel van maandag.');
+  const out = richting === 'terug' ? await stepBack(maandag, { stap: int(req.body?.stap) }, who(req), deel) : await stepAgain(maandag, who(req), deel);
+  if (out.akkoord?.length) await freezePdfs(out.akkoord);
+  res.json({ ok: true, ...out, delen: await partsOf(maandag) });
+}));
+// a delivery that came in at Binnen without being on the list, or more from a supplier
+week.post('/weken/:maandag/levering', wrap(async (req, res) => {
+  const m = req.params.maandag;
+  if (!isMonday(m)) return bad(res, 'Geen maandag.');
+  const b = req.body || {};
+  const out = await step(m, o => `Levering ${o.leverancier}: ${doos(o.dozen)}`, who(req), () => addDelivery(m, { leverancier_id: int(b.leverancier_id), regels: Array.isArray(b.regels) ? b.regels : [] }, who(req)), 'binnen');
+  res.json({ ok: true, ...out });
 }));
 // the arrows: the last step back, and again
 week.post('/weken/:maandag/terug', wrap(async (req, res) => {
@@ -529,7 +562,9 @@ week.post('/pakbonnen/akkoord', wrap(async (req, res) => {
   const m = req.body?.maandag;
   if (!isMonday(m)) return bad(res, 'Kies de week.');
   const ids = Array.isArray(req.body?.klant_ids) ? req.body.klant_ids.map(int).filter(Boolean) : null;
-  const made = await approveSlips(m, ids, who(req));
+  let made = [];
+  const n = ids ? ids.length : 0;
+  await step(m, n === 1 ? `Pakbon van ${await klantNaam(ids[0])} akkoord` : 'Pakbonnen en facturen gemaakt', who(req), async () => { made = await approveSlips(m, ids, who(req)); return {}; }, 'pakbon');
   await freezePdfs(made.map(x => x.id));
   const o = await outlookState();
   let inOutlook = 0;
@@ -549,11 +584,20 @@ async function freezePdfs(ids) {
     } catch (e) { console.error('[pdf]', e.message); }
   }
 }
-week.post('/pakbonnen/:id/heropen', wrap(async (req, res) => { await reopenSlip(int(req.params.id), who(req)); await q('UPDATE pakbonnen SET pdf_id = NULL WHERE id = $1', [int(req.params.id)]); res.json({ ok: true }); }));
+week.post('/pakbonnen/:id/heropen', wrap(async (req, res) => {
+  const s = await one('SELECT s.maandag, s.nummer, k.naam FROM pakbonnen s JOIN klanten k ON k.id = s.klant_id WHERE s.id = $1', [int(req.params.id)]);
+  await step(s?.maandag, `Pakbon ${s?.nummer || ''} van ${s?.naam || ''} heropend`, who(req), async () => { await reopenSlip(int(req.params.id), who(req)); await q('UPDATE pakbonnen SET pdf_id = NULL WHERE id = $1', [int(req.params.id)]); return {}; }, 'pakbon');
+  res.json({ ok: true });
+}));
 week.post('/pakbonnen/exact', wrap(async (req, res) => {
   let ids = Array.isArray(req.body?.ids) ? req.body.ids.map(int).filter(Boolean) : [];
   if (!ids.length && isMonday(req.body?.maandag)) ids = (await rows(`SELECT id FROM pakbonnen WHERE maandag = $1 AND status = 'akkoord' AND exact = ${req.body?.terug ? `'in_exact'` : `'open'`}`, [req.body.maandag])).map(r => r.id);
-  res.json({ ok: true, aantal: await markSlipsExact(ids, who(req), { terug: !!req.body?.terug, nummer: req.body?.nummer ? String(req.body.nummer).slice(0, 40) : null }) });
+  // one week: a step of Exact (with its lock); across weeks (Controle) without
+  const wk = ids.length ? await rows('SELECT DISTINCT maandag FROM pakbonnen WHERE id = ANY($1)', [ids]) : [];
+  let aantal = 0;
+  await step(wk.length === 1 ? wk[0].maandag : null, o => `${o.aantal === 1 ? 'Factuur' : `${o.aantal} facturen`} ${req.body?.terug ? 'teruggezet' : 'met de hand in Exact gezet'}`, who(req),
+    async () => ({ aantal: aantal = await markSlipsExact(ids, who(req), { terug: !!req.body?.terug, nummer: req.body?.nummer ? String(req.body.nummer).slice(0, 40) : null }) }), 'exact');
+  res.json({ ok: true, aantal });
 }));
 week.get('/pakbonnen/:id/pdf', wrap(async (req, res) => {
   const out = await slipPdfById(int(req.params.id));
@@ -1054,7 +1098,9 @@ week.post('/exact/zet', wrap(async (req, res) => {
     pt = pt.concat((await rows(`SELECT id FROM partijen WHERE exact = 'open' AND verzonden_op <= now() AND extract(year FROM maandag) = $1`, [y])).map(r => r.id));
   }
   if (!pk.length && !pt.length) return bad(res, 'Er staat niets klaar om in Exact te zetten.');
-  res.json(await exactPush({ pakbonnen: [...new Set(pk)], partijen: [...new Set(pt)] }, who(req)));
+  let out;
+  await step(isMonday(b.maandag) && !b.alles ? b.maandag : null, 'In Exact gezet', who(req), async () => { out = await exactPush({ pakbonnen: [...new Set(pk)], partijen: [...new Set(pt)] }, who(req)); return {}; }, 'exact');
+  res.json(out);
 }));
 week.post('/exact/import', wrap(async (req, res) => {
   const b = req.body || {};

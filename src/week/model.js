@@ -270,6 +270,9 @@ export async function reopenFor(maandag, klanten, wie) {
   const ks = [...new Set(klanten.filter(Boolean).map(Number))];
   if (!ks.length) return [];
   const done = await rows(`SELECT id, nummer, exact FROM pakbonnen WHERE maandag = $1 AND klant_id = ANY($2) AND status = 'akkoord'`, [maandag, ks]);
+  if (done.length && (await one(`SELECT (sloten ? 'pakbon') AS dicht FROM weken WHERE maandag = $1`, [maandag]))?.dicht) {
+    throw fail(`Pakbon en factuur staat op slot: pakbon ${done[0].nummer} gaat niet open. Open het slot bij stap 4.`, 409);
+  }
   const demo = done.some(s => s.exact === 'in_exact') && (await (await import('../exact.js')).exactCan()).bron === 'demo';
   for (const s of done) {
     if (s.exact === 'in_exact' && demo) {
@@ -835,6 +838,7 @@ export async function placeOrders(maandag, plan, wie) {
 export async function updateLine(id, v, wie) {
   const r = await one(`SELECT r.*, p.nummer, p.maandag FROM partij_regels r JOIN partijen p ON p.id = r.partij_id WHERE r.id = $1`, [id]);
   if (!r) throw fail('Deze regel bestaat niet meer.', 404);
+  if (('geteld' in v || 'uitval' in v) && (await one(`SELECT (sloten ? 'binnen') AS dicht FROM weken WHERE maandag = $1`, [r.maandag]))?.dicht) throw fail('Binnen staat op slot: de telling verandert niet. Open het slot bij stap 2.', 409);
   const set = [], vals = [id];
   for (const k of ['besteld', 'bevestigd', 'verzonden', 'geteld', 'uitval']) {
     if (!(k in v)) continue;
@@ -1006,6 +1010,9 @@ export async function badges(now = new Date()) {
 export async function redoFrom(maandag, vanaf, wie) {
   if (!['binnen', 'verdelen', 'pakbon'].includes(vanaf)) throw fail('Kies vanaf welke stap.');
   await ensureWeek(maandag);
+  // what is done again starts without history and with its lock open
+  const parts = { binnen: ['binnen', 'verdelen', 'pakbon'], verdelen: ['verdelen', 'pakbon'], pakbon: ['pakbon'] }[vanaf];
+  await (await import('./stappen.js')).clearParts(maandag, parts, wie);
   const all = await rows(`SELECT s.id, s.klant_id, s.nummer, s.exact, k.naam AS klant,
       (SELECT c.status FROM concepten c WHERE c.pakbon_id = s.id AND c.status <> 'vervallen' LIMIT 1) AS concept
     FROM pakbonnen s JOIN klanten k ON k.id = s.klant_id WHERE s.maandag = $1 AND s.status = 'akkoord'`, [maandag]);
@@ -1023,4 +1030,44 @@ export async function redoFrom(maandag, vanaf, wie) {
   await log(wie, `Maandag opnieuw vanaf ${vanaf}`, 'week', null, { maandag, heropend: soft.map(s => s.nummer), vast: hard.map(s => s.nummer), zendingen: terug });
   await syncProposal(maandag);
   return { heropend: soft.length, zendingen: terug, vast: hard.map(s => ({ nummer: s.nummer, klant: s.klant, waarom: whyHard(s) })) };
+}
+
+// A delivery that came in without being on the list (an extra shipment, or a supplier who brought more): Jan adds it at
+// Binnen. Its boxes count as in, with Besteld 0. A supplier who already has a shipment this week gets the lines on that
+// one (one batch number per supplier and week); otherwise a new shipment with the batch number of his region.
+export async function addDelivery(maandag, { leverancier_id, regels = [] }, wie) {
+  const items = (regels || []).map(x => ({ product_id: Number(x.product_id), dozen: Math.round(Number(x.dozen)) })).filter(x => x.product_id && Number.isInteger(x.dozen) && x.dozen > 0 && x.dozen < 10000);
+  if (!items.length) throw fail('Kies minstens één plant met een aantal dozen.');
+  await ensureWeek(maandag);
+  const c = await pool.connect();
+  let p, lev;
+  try {
+    await c.query('BEGIN');
+    await c.query('SELECT pg_advisory_xact_lock(616161)');
+    lev = (await c.query('SELECT id, regio, naam FROM leveranciers WHERE id = $1', [Number(leverancier_id)])).rows[0];
+    if (!lev) throw fail('Kies een leverancier.');
+    p = (await c.query('SELECT * FROM partijen WHERE maandag = $1 AND leverancier_id = $2 ORDER BY id LIMIT 1', [maandag, lev.id])).rows[0];
+    if (!p) {
+      const nummer = await nextBatch(c, lev.regio, maandag);
+      p = (await c.query(`INSERT INTO partijen (nummer, regio, leverancier_id, maandag, binnen_op, route, door) VALUES ($1,$2,$3,$4, now(), (SELECT route FROM leveranciers WHERE id = $3), $5) RETURNING *`,
+        [nummer, lev.regio, lev.id, maandag, wie])).rows[0];
+    }
+    for (const l of items) {
+      const on = (await c.query('SELECT id, geteld, verzonden, bevestigd, besteld FROM partij_regels WHERE partij_id = $1 AND product_id = $2', [p.id, l.product_id])).rows[0];
+      if (on) {
+        // more of a plant that is on it already: the count goes up
+        await c.query('UPDATE partij_regels SET geteld = coalesce(geteld, verzonden, bevestigd, besteld, 0) + $2 WHERE id = $1', [on.id, l.dozen]);
+        continue;
+      }
+      const prod = (await c.query('SELECT per_doos, inkoop_usd FROM producten WHERE id = $1', [l.product_id])).rows[0];
+      if (!prod) throw fail('Onbekende plant.');
+      const last = (await c.query(`SELECT r.prijs_usd FROM partij_regels r JOIN partijen x ON x.id = r.partij_id WHERE x.leverancier_id = $1 AND r.product_id = $2 AND x.maandag <= $3 ORDER BY x.maandag DESC LIMIT 1`, [lev.id, l.product_id, maandag])).rows[0];
+      await c.query(`INSERT INTO partij_regels (partij_id, product_id, besteld, bevestigd, verzonden, geteld, per_doos, prijs_usd, door) VALUES ($1,$2,0,$3,$3,$3,$4,$5,$6)`,
+        [p.id, l.product_id, l.dozen, prod.per_doos, Number(last ? last.prijs_usd : prod.inkoop_usd || 0), wie]);
+    }
+    await c.query('COMMIT');
+  } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
+  await log(wie, `Levering toegevoegd: ${lev.naam}`, 'partij', p.id, { maandag, nummer: p.nummer, regels: items });
+  await syncProposal(maandag);
+  return { id: p.id, nummer: p.nummer, leverancier: lev.naam, dozen: items.reduce((t, x) => t + x.dozen, 0), nieuw: !!p.door };
 }

@@ -1497,3 +1497,18 @@ table.xbt tr.xbt-t td{font-weight:700;color:var(--ink);border-top:2px solid var(
 .dl-list{margin:8px 0 10px;padding-left:20px;display:grid;gap:3px}
 .mon-top .acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .ok-row .t-wait .lnk{color:inherit}
+
+/* every Monday step: one bar on top with the arrows, the lock and what you can do there */
+.st-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:0 0 12px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.st-x{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+.st-bar.is-shut{border-bottom-color:var(--line-2)}
+.st-body{border:0;margin:0;padding:0;min-width:0}
+.st-body[disabled]{opacity:.62}
+.st-shut :is([data-act="maak"],[data-act="outlook-all"],[data-act="exact-zet"],[data-act="exact-zet-inkoop"],[data-act="exact-all"],[data-act="x-terug"],[data-act="x-hand"]){pointer-events:none;opacity:.45}
+.ship-a{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.lv-rows{display:grid;gap:8px;margin-top:6px}
+.lv-r{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:8px}
+.lv-r select,.lv-r input{min-height:38px}
+.lv-add{display:inline-flex;gap:4px;align-items:center;margin-top:8px}
+.lv-add svg{width:14px;height:14px}
+@media (max-width:760px){.st-x{margin-left:0;width:100%}.ship-h>.ship-a{grid-column:2;justify-content:flex-start}}
