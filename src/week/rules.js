@@ -42,7 +42,7 @@ export async function rules({ jaar = Number(today().slice(0, 4)) } = {}) {
     const noOrigin = ships.filter(p => !p.land);
     if (noOrigin.length) fails.push(`geen land van herkomst (D) bij ${few(noOrigin, p => p.nummer)}`);
     add('niet', 'Plantenpaspoort', 'Planten leveren zonder volledig plantenpaspoort',
-      'Elke levering aan een beroepsmatige afnemer in de EU gaat met een plantenpaspoort: EU-vlag en "Plant Passport", A de botanische naam, B het registratienummer (NL en het nummer van Campo), C de traceerbaarheidscode (bij Campo het batchnummer) en D het land van herkomst.',
+      'Elke levering aan een beroepsmatige afnemer in de EU gaat met een plantenpaspoort: EU-vlag en "Plant Passport / Plantenpaspoort", A de botanische naam, B het registratienummer (NL en het nummer van Campo), C de traceerbaarheidscode (bij Campo het batchnummer) en D het land van herkomst.',
       'EU-plantgezondheidsverordening 2016/2031; ondernemersplein.overheid.nl',
       fails.length ? bad(`Op de pakbon en factuur: ${fails.join('; ')}.`, { link: { href: '#/koppelingen', tekst: 'Naar Koppelingen' } }) : good(`Alle ${n(ok.length, 'factuur', 'facturen')} van ${jaar} hebben A, B, C en D.`));
   }
@@ -169,9 +169,9 @@ export async function rules({ jaar = Number(today().slice(0, 4)) } = {}) {
   add('wel', 'Voorraad en batches', 'Een klant een week overslaan of de verdeling aanpassen',
     'Jan kan bij Maandag, stap Verdelen, aantallen aanpassen, planten naar een andere klant of de loods slepen of een klant er een week uit zetten. Staat Verdelen op slot (vanzelf na akkoord), dan verandert er niets: niet door Jan en niet door het voorstel van de desk. Met het slot open gaat een pakbon die akkoord is weer open als Jan die klant wijzigt (zelfde factuurnummer, daarna opnieuw akkoord). Met de pijltjes zet Jan zijn stappen terug. Staat de factuur al in het echte Exact of is hij verstuurd, dan kan dat niet meer: dan een creditnota. Uit het demo-Exact haalt de desk hem zelf weer.', 'Campo',
     info('Bij Maandag, stap Verdelen.', { link: { href: '#/maandag?deel=verdelen', tekst: 'Naar Maandag' } }));
-  add('wel', 'Plantenpaspoort', 'Het plantenpaspoort op het etiket én op de pakbon',
-    'Het plantenpaspoort hoort aan de handelseenheid (de doos of bos). Campo zet A, B, C en D ook op de pakbon en factuur, zodat elke klant kan terugvinden waar zijn planten vandaan komen.', 'EU 2016/2031; Campo',
-    info('Elke pakbon en factuur van de desk heeft het plantenpaspoort per soort en batch. De stickers bij Maandag stap 4 zijn er één per factuur: laten nakijken of dat mag als de dozen van een klant samen gaan, of dat elke doos een eigen sticker nodig heeft.', { link: { href: '#/maandag?deel=pakbon', tekst: 'Naar de stickers' } }));
+  add('wel', 'Plantenpaspoort', 'Eén plantenpaspoort voor de hele levering op de pakbon',
+    'Het plantenpaspoort hoort aan de handelseenheid. Op de pakbon mag één paspoort voor de hele levering als die levering als één handelseenheid telt: het paspoort staat in het EU-formaat, alles gaat tegelijk in één vervoermiddel en de pakbon zit vast aan de levering. A heeft dan alle soorten, C alle batchnummers en D alle landen van herkomst; het EU-formaat staat meerdere namen en landen toe.', 'EU 2016/2031 en 2017/2313; edepot.wur.nl/475013',
+    info('Elke pakbon van de desk heeft één plantenpaspoort voor de hele levering, net als de sticker per factuur bij Maandag stap 4. Gaat een levering niet in één keer of niet als één geheel, dan krijgt elke doos of bos een eigen paspoort.', { link: { href: '#/maandag?deel=pakbon', tekst: 'Naar de pakbonnen' } }));
   add('wel', 'Exact', 'Na Jans akkoord de factuur door de desk in Exact laten zetten',
     'Jan keurt de pakbon goed; daarna zet de desk hem op zijn klik in Exact (Maandag, stap 5) met het batchnummer als kostendrager. De controle leest daarna alleen wat er in Exact staat en vergelijkt het.', 'Campo',
     info('In Exact zetten doe je bij Maandag, stap 5; nakijken bij het deel Exact op deze tab.', { link: { href: '#/maandag?deel=exact', tekst: 'Naar Maandag, stap 5' } }));

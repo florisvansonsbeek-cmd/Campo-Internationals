@@ -18,7 +18,7 @@ import { relations, customerAnalysis, supplierStat, supplierHistory, deals, onTh
 import { rules } from './rules.js';
 import { archiveTree, archiveZip, documentText, offerText, backupZip, databaseLists, DB_SIZE_SQL, sizeNl } from './archief.js';
 import { exactStatus, exactCan, exactPush, exactCheck, exactImport, exactImportRemove, exactSettings, saveExactSettings, exactDisconnect, exactWeek } from '../exact.js';
-import { slipPdf, stickersPdf } from './docs.js';
+import { slipPdf, stickersPdf, onePassport } from './docs.js';
 import { step, stepsOf, stepBack, stepAgain, partsOf, setPartLock, DELEN } from './stappen.js';
 
 export const week = express.Router();
@@ -557,7 +557,7 @@ week.get('/pakbonnen/klant/:klant', wrap(async (req, res) => {
     datum, vervaldatum: addDays(datum, Number(k.betaaltermijn || co.betaaltermijn || 14)), maandag: m, week: d.week, koers: d.koers, bedrijf: co,
     klant: { naam: k.naam, contact: k.contact, adres: k.adres, postcode: k.postcode, plaats: k.plaats, land: k.land, landnaam: countryName(k.land, slipLang(k.taal)), btw_nummer: k.btw_nummer, exact_code: k.exact_code, email: k.factuur_email || k.email },
     regels: s.regels.map((l, i) => ({ regelnr: i + 1, dozen: l.dozen, stuks: l.stuks, omschrijving: `${l.product} ${l.maat}`, sub: l.soort, partij: l.partij, prijs_usd: l.prijs_usd, prijs_eur: l.prijs_eur, bedrag: l.bedrag, door: l.door })),
-    dozen: s.dozen, stuks: s.stuks, totaal: s.totaal, btw_pct: s.btw.pct, btw_bedrag: s.btw_bedrag, totaal_incl: r2(s.totaal + s.btw_bedrag), btw_soort: s.btw.soort, paspoorten: [...pass.values()],
+    dozen: s.dozen, stuks: s.stuks, totaal: s.totaal, btw_pct: s.btw.pct, btw_bedrag: s.btw_bedrag, totaal_incl: r2(s.totaal + s.btw_bedrag), btw_soort: s.btw.soort, paspoorten: [...pass.values()], paspoort: onePassport([...pass.values()], co.pp_b),
     betaaltermijn: k.betaaltermijn, email: s.email, outlook: await outlookState(),
   });
 }));

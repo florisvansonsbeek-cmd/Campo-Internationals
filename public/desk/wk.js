@@ -60,11 +60,11 @@ export function spanishLine(p) {
   return `${p.soort} ${what} ${p.maat}`;
 }
 
-// the plant passport as it is printed: EU flag, A to D
+// the plant passport as it is printed: EU flag, "Plant Passport / Plantenpaspoort", A to D (one for the whole delivery)
 export function passportHtml(p, local = 'Plantenpaspoort') {
   const stars = Array.from({ length: 12 }, (_, i) => { const a = (i / 12) * Math.PI * 2; return `<circle cx="${(15 + 6.2 * Math.cos(a)).toFixed(2)}" cy="${(10 + 6.2 * Math.sin(a)).toFixed(2)}" r="0.95"/>`; }).join('');
-  return `<div class="pp" role="group" aria-label="Plantenpaspoort ${h(p.c)}">
-    <div class="pp-h"><svg viewBox="0 0 30 20" aria-hidden="true"><rect width="30" height="20" fill="#003399"/><g fill="#ffcc00">${stars}</g></svg><span><b>Plant Passport</b>${local ? `<small>${h(local)}</small>` : ''}</span></div>
+  return `<div class="pp" role="group" aria-label="Plantenpaspoort">
+    <div class="pp-h"><svg viewBox="0 0 30 20" aria-hidden="true"><rect width="30" height="20" fill="#003399"/><g fill="#ffcc00">${stars}</g></svg><span><b>Plant Passport${local ? ` / ${h(local)}` : ''}</b></span></div>
     <dl><dt>A</dt><dd>${h(p.a)}</dd><dt>B</dt><dd>${h(p.b)}</dd><dt>C</dt><dd><b>${h(p.c)}</b></dd><dt>D</dt><dd>${h(p.d)}</dd></dl>
   </div>`;
 }

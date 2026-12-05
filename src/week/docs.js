@@ -19,7 +19,15 @@ function kit(doc, page, f, b) {
   const right = (s, x, y, o = {}) => text(s, x - width(s, o), y, o);
   const fit = (s, max, o = {}) => { let t = ascii(s); while (t.length > 3 && width(t, o) > max) t = t.slice(0, -2); return t === ascii(s) ? t : `${t}…`; };
   const hr = (x1, x2, y, o = {}) => page().drawLine({ start: { x: x1, y }, end: { x: x2, y }, thickness: o.t || 0.5, color: o.color || LINE });
-  return { text, right, fit, hr, width };
+  // a text over as many lines as it needs
+  const wrap = (s, max, o = {}) => {
+    const words = ascii(s).split(/\s+/).filter(Boolean), out = [];
+    let cur = '';
+    for (const w of words) { const t = cur ? `${cur} ${w}` : w; if (width(t, o) <= max || !cur) cur = t; else { out.push(cur); cur = w; } }
+    if (cur) out.push(cur);
+    return out.map(l => fit(l, max, o));
+  };
+  return { text, right, fit, hr, width, wrap };
 }
 
 function euFlag(page, x, y, w = 24) {
@@ -32,18 +40,37 @@ function euFlag(page, x, y, w = 24) {
   }
 }
 
-// one plant passport label: EU flag, "Plant Passport", then A (species), B (registration), C (batch), D (origin)
-function passport(page, k, x, y, p, extra) {
-  const w = 156, h = 74;
-  page.drawRectangle({ x, y, width: w, height: h, borderColor: INK, borderWidth: 0.9, color: rgb(1, 1, 1) });
-  euFlag(page, x + 7, y + h - 22, 21);
-  k.text('Plant Passport', x + 34, y + h - 13, { bold: true, size: 9 });
-  if (extra) k.text(k.fit(extra, w - 40, { size: 7.5 }), x + 34, y + h - 22, { size: 7.5, color: SOFT });
-  const rowsY = [y + h - 35, y + h - 45, y + h - 55, y + h - 65];
-  [['A', p.a], ['B', p.b], ['C', p.c], ['D', p.d]].forEach(([l, v], i) => {
-    k.text(l, x + 8, rowsY[i], { bold: true, size: 8.5 });
-    k.text(k.fit(v, w - 30, { size: 8.5, bold: l === 'C' }), x + 22, rowsY[i], { size: 8.5, bold: l === 'C' });
-  });
+// One plant passport for everything in one delivery: all species at A, Campo's registration at B, all batches at C and
+// all countries of origin at D. The EU format (2017/2313) allows several names and countries on one passport; it may be
+// on the packing slip when the delivery counts as one trade unit (all in one vehicle at once, the slip with the goods).
+export function onePassport(list, b) {
+  const uniq = xs => [...new Set(xs.map(x => String(x || '').trim()).filter(Boolean))].join(', ');
+  return { a: uniq(list.map(p => p.a)), b: b || list.find(p => p.b)?.b || '', c: uniq(list.map(p => p.c)), d: uniq(list.map(p => p.d)) };
+}
+
+// The plant passport in the EU format, in its own frame: the flag top left; top right "Plant Passport" in English and the
+// local word after a slash; then A, B, C (bold) and D. Several species, batches or countries wrap; the frame grows.
+function passportBox(k, p, local, w = 300) {
+  const pad = 8, size = 8.5, lh = 10.5, vx = pad + 16, vw = w - vx - pad;
+  const title = local ? `Plant Passport / ${local}` : 'Plant Passport';
+  const head = k.width(title, { bold: true, size: 9.5 }) <= w - 36 - pad ? [title] : ['Plant Passport /', local];
+  const rows = [['A', p.a, false], ['B', p.b, false], ['C', p.c, true], ['D', p.d, false]].map(([l, v, bold]) => [l, k.wrap(v || '', vw, { size, bold }), bold]);
+  const headH = head.length > 1 ? 22 : 14;
+  const h = pad + headH + 5 + rows.reduce((t, [, ls]) => t + Math.max(1, ls.length) * lh, 0) + 6;
+  return {
+    h,
+    draw(page, x, y) {
+      const top = y + h;
+      page.drawRectangle({ x, y, width: w, height: h, borderColor: INK, borderWidth: 0.9, color: rgb(1, 1, 1) });
+      euFlag(page, x + pad, top - pad - 14, 21);
+      head.forEach((t, i) => k.text(t, x + 36, top - pad - (head.length > 1 ? 8.5 : 10.4) - i * 11, { bold: true, size: 9.5 }));
+      let line = top - pad - headH - 5;
+      for (const [l, ls, bold] of rows) {
+        k.text(l, x + pad + 1, line - 8, { bold: true, size });
+        (ls.length ? ls : ['']).forEach(t => { k.text(t, x + vx, line - 8, { size, bold }); line -= lh; });
+      }
+    },
+  };
 }
 
 const nf = (loc, d) => new Intl.NumberFormat(loc, { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -64,7 +91,7 @@ const HOUSE = {
 
 // The packing slip and the invoice of one customer, both on Jan's own paper: first the packing slip (as on Jan's
 // example: packing slip number, order number, order date, delivery date, page; per line the order, the line, what it
-// is and how many; the plant passports under it), then the invoice in the same layout with the prices. Never the
+// is and how many; under it one plant passport for the whole delivery), then the invoice in the same layout with the prices. Never the
 // number of boxes, never the dollar rate. d: see mail.js slipDoc(). With { pakbon: false } or { factuur: false } only
 // the other one (the packing slips to go with the goods, the invoices for the records).
 export async function slipPdf(d, { pakbon = true, factuur = true } = {}) {
@@ -163,16 +190,9 @@ function drawDoc(pdf, { f, b, kop }, d, soort) {
       T(k.fit(L.payLine(d.betaaltermijn, co.iban, d.nummer), 505, { size: 9 }), 53.25, t, { size: 9 });
     });
   } else if (d.paspoorten.length) {
-    // the plant passports: one per species and batch, three in a row; the heading stays with the first row
-    const rows = Math.ceil(d.paspoorten.length / 3);
-    for (let i = 0; i < rows; i++) {
-      const these = d.paspoorten.slice(i * 3, i * 3 + 3), first = i === 0;
-      put((first ? 30 : 0) + 84, yy => {
-        let top = yy;
-        if (first) { T(L.pp, 53.25, top - 18, { bold: true, size: 9 }); top -= 30; }
-        these.forEach((p, j) => passport(page, k, 53.25 + j * 172, top - 74, p, L.ppLocal));
-      });
-    }
+    // one plant passport for the whole delivery, under the lines
+    const box = passportBox(k, d.paspoort || onePassport(d.paspoorten, co.pp_b), L.ppLocal);
+    put(16 + box.h + 4, yy => box.draw(page, 53.25, yy - 16 - box.h));
   }
   const pages = pg + 1;
   for (let n = 0; n < pages; n++) {
@@ -199,35 +219,25 @@ export async function stickersPdf(docs, { week }) {
   const W = 100 * MM, H = 50 * MM, M = 2.5 * MM;
   let page = null;
   const k = kit(pdf, () => page, f, b);
-  // a text over as many lines as it needs
-  const lines = (s, max, o) => {
-    const words = ascii(s).split(/\s+/).filter(Boolean), out = [];
-    let cur = '';
-    for (const w of words) { const t = cur ? `${cur} ${w}` : w; if (k.width(t, o) <= max || !cur) cur = t; else { out.push(cur); cur = w; } }
-    if (cur) out.push(cur);
-    return out.map(l => k.fit(l, max, o));
-  };
+  const lines = k.wrap;
   // a name over at most two lines
   const two = (s, max, o) => { const ls = lines(s, max, o); return ls.length > 2 ? [ls[0], k.fit(ls.slice(1).join(' '), max, o)] : ls; };
-  const uniq = xs => [...new Set(xs.map(x => String(x || '').trim()).filter(Boolean))];
   const cap = s => String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1);
   for (const d of docs) {
     const co = d.bedrijf, L = d.L || {};
     page = pdf.addPage([W, H]);
-    // the passport, in its own frame
-    const bw = 60 * MM, top = H - M;
+    // the passport, in its own frame: "Plant Passport", a slash and the local word, as the EU format asks
+    const bw = 60 * MM, top = H - M, local = L.ppLocal ?? 'Plantenpaspoort';
     page.drawRectangle({ x: M, y: M, width: bw, height: H - 2 * M, borderColor: INK, borderWidth: 1 });
     euFlag(page, M + 2 * MM, top - 2 * MM - 18.7, 28);
-    k.text('Plant Passport', M + 2 * MM + 34, top - 13, { bold: true, size: 11 });
-    k.text('Plantenpaspoort', M + 2 * MM + 34, top - 22.5, { size: 7.5, color: SOFT });
-    const pp = d.paspoorten || [];
-    const A = uniq(pp.map(p => p.a)).join(', ') || uniq(d.regels.map(r => r.soort || r.omschrijving)).join(', ');
-    const C = uniq(pp.map(p => p.c)).join(', ') || uniq(d.regels.map(r => r.partij)).join(', ');
-    const D = uniq(pp.map(p => p.d)).join(', ') || uniq(d.regels.map(r => r.herkomst)).join(', ');
+    k.text(local ? 'Plant Passport /' : 'Plant Passport', M + 2 * MM + 34, top - 13, { bold: true, size: 11 });
+    if (local) k.text(k.fit(local, bw - 2 * MM - 38, { bold: true, size: 8 }), M + 2 * MM + 34, top - 22.5, { bold: true, size: 8 });
+    const P = d.paspoort || onePassport(d.paspoorten?.length ? d.paspoorten : d.regels.map(r => ({ a: r.soort || r.omschrijving, c: r.partij, d: r.herkomst })), co.pp_b);
+    const A = P.a, C = P.c, D = P.d;
     const val = M + 8 * MM, lbl = M + 2.5 * MM, wv = bw - 9.5 * MM;
     const yTop = top - 2 * MM - 22, yLow = M + 2.5, room = yTop - yLow;
     // the four rows, at the largest size that fits (C, the batch, a little larger and bold)
-    const rowsAt = s => [['A', lines(A, wv, { size: s }), s, false], ['B', [ascii(co.pp_b || '')], s, false], ['C', lines(C, wv, { size: s + 3, bold: true }), s + 3, true], ['D', lines(D, wv, { size: s }), s, false]];
+    const rowsAt = s => [['A', lines(A, wv, { size: s }), s, false], ['B', [ascii(P.b || '')], s, false], ['C', lines(C, wv, { size: s + 3, bold: true }), s + 3, true], ['D', lines(D, wv, { size: s }), s, false]];
     const tall = rs => rs.reduce((t, [, ls, s]) => t + ls.length * s * 1.12, 0);
     let size = 10, rs = rowsAt(size);
     while (size > 6 && tall(rs) + 5 * 2 > room) { size -= 0.5; rs = rowsAt(size); }

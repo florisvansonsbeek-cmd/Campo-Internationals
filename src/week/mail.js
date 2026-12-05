@@ -3,7 +3,7 @@
 import { pool, one, rows } from '../db.js';
 import { company } from './model.js';
 import { isoWeek, r2 } from './util.js';
-import { slipPdf } from './docs.js';
+import { slipPdf, onePassport } from './docs.js';
 
 const LOC = { nl: 'nl-NL', en: 'en-GB', de: 'de-DE', fr: 'fr-FR', it: 'it-IT', pl: 'pl-PL', sv: 'sv-SE', da: 'da-DK', es: 'es-ES', no: 'nb-NO' };
 const COUNTRY = {
@@ -103,7 +103,7 @@ export async function slipDoc(pakbonId) {
       prijs_usd: Number(r.prijs_usd), prijs_eur: Number(r.prijs_eur), bedrag: Number(r.bedrag), soort: r.soort, herkomst: r.herkomst })),
     dozen: regels.reduce((a, r) => a + r.dozen, 0), stuks: regels.reduce((a, r) => a + r.stuks, 0),
     totaal, btw_pct: pct, btw_bedrag: btw, totaal_incl: r2(totaal + btw), btw_soort: pct > 0 ? 'nl' : k.land && ['NL', 'BE', 'DE', 'FR', 'IT', 'PL', 'SE', 'DK', 'ES', 'AT', 'IE', 'LU', 'PT', 'FI', 'CZ', 'SK', 'SI', 'HU', 'RO', 'BG', 'HR', 'GR', 'CY', 'MT', 'EE', 'LV', 'LT'].includes(k.land) ? 'verlegd' : 'export',
-    paspoorten: [...pass.values()],
+    paspoorten: [...pass.values()], paspoort: onePassport([...pass.values()], co.pp_b),
   };
 }
 

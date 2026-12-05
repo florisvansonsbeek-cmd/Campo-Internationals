@@ -1,4 +1,4 @@
-// One customer's packing slip and invoice (one number), with the plant passports on the packing slip: the papers as the customer sees them, what Jan
+// One customer's packing slip and invoice (one number), with one plant passport for the whole delivery on the packing slip: the papers as the customer sees them, what Jan
 // does next (approve, the pdf, the mail, reopen) and the buttons for that. It is shown on one page only, the slip itself
 // (#/pakbon/klant, under Maandag step 4). Whether it is in Exact shows here too; putting it in is Maandag step 5.
 import { api, h, icon, fNum, toast, dialog } from './core.js';
@@ -17,8 +17,8 @@ export function slipStatus(s) {
 }
 
 // The packing slip and the invoice as the customer gets them, on Jan's own paper (the same as the pdf): the letterhead,
-// the customer in the window, Campo's details on the right, the fields, the lines, the plant passports on the packing
-// slip and the foot. Never the number of boxes, never the dollar rate.
+// the customer in the window, Campo's details on the right, the fields, the lines, one plant passport for the whole
+// delivery on the packing slip and the foot. Never the number of boxes, never the dollar rate.
 const dmy = s => (s ? String(s).slice(0, 10).split('-').reverse().join('-') : '');
 const unitEur = v => (v == null ? '–' : `€ ${new Intl.NumberFormat('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(Number(v))}`);
 function janPaper(x, soort) {
@@ -47,7 +47,7 @@ function janPaper(x, soort) {
     <div class="tbwrap"><table class="jp-t ${slip ? 'is-slip' : 'is-inv'}"><thead><tr><th>Ordernummer</th><th class="c">Regel</th><th>Omschrijving</th>${slip ? '<th class="r">Aantal<br>geleverd</th>' : '<th class="r">Aantal</th><th class="r">Prijs</th><th class="r">Bedrag</th>'}</tr></thead>
       <tbody>${rows}</tbody></table></div>
     ${sums}
-    ${slip && x.paspoorten.length ? `<div class="jp-pp"><b>Plantenpaspoort</b><div>${x.paspoorten.map(p => passportHtml(p, x.ppLocal ?? 'Plantenpaspoort')).join('')}</div></div>` : ''}
+    ${slip && x.paspoort && x.paspoorten.length ? `<div class="jp-pp">${passportHtml(x.paspoort, x.ppLocal ?? 'Plantenpaspoort')}</div>` : ''}
     <footer class="jp-foot"><span>GOEDEREN GELEVERD ONDER ONZE ALGEMENE VOORWAARDEN</span><b>EU Kwaliteit - NL</b>${co.naktuinbouw ? `<b>Naktuinbouw ${h(co.naktuinbouw)}</b>` : ''}</footer>
   </article>`;
 }
